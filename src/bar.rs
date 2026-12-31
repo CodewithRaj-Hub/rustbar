@@ -1,6 +1,9 @@
 use crate::apps::{self, AppWindow};
+use crate::audio;
+use crate::clips;
 use crate::ffi::*;
 use crate::popups;
+use crate::settings;
 use crate::sysmon;
 use crate::taskbar;
 use crate::util::*;
@@ -43,6 +46,13 @@ pub struct Bar {
     pub more_rect: RECT,
     // Index of the first app window that did not fit on this bar.
     pub more_from: usize,
+    // Tray pill hit areas: media keys, volume, clipboard.
+    pub hover_tray: i32,
+    pub prev_rect: RECT,
+    pub play_rect: RECT,
+    pub next_rect: RECT,
+    pub vol_rect: RECT,
+    pub clip_rect: RECT,
 }
 
 impl Bar {
@@ -88,6 +98,26 @@ pub struct AppState {
     pub t25_rect: RECT,
     pub t50_rect: RECT,
     pub tstop_rect: RECT,
+    // v0.2: settings, tray pill, clipboard history, volume popup.
+    pub clock24: bool,
+    pub show_seconds: bool,
+    pub clips_enabled: bool,
+    pub volume: u32,
+    pub muted: bool,
+    pub vol_before_mute: u32,
+    pub battery: Option<(u32, bool)>,
+    pub clips: Vec<String>,
+    pub popup_clips: HWND,
+    pub popup_vol: HWND,
+    pub clip_rects: Vec<RECT>,
+    pub clip_hover: i32,
+    pub vol_slider: RECT,
+    pub vol_minus: RECT,
+    pub vol_mute: RECT,
+    pub vol_plus: RECT,
+    pub set24_rect: RECT,
+    pub setsec_rect: RECT,
+    pub hotkey_hwnd: HWND,
 }
 
 static mut STATE: *mut AppState = std::ptr::null_mut();
@@ -168,6 +198,7 @@ fn set_anchor(s: &mut AppState, bi: usize) {
 
 pub fn run(try_mode: bool) {
     unsafe {
+        let cfg = settings::load();
         let s = Box::new(AppState {
             hinst: 0,
             try_mode,
@@ -204,6 +235,25 @@ pub fn run(try_mode: bool) {
             t25_rect: rect(0, 0, 0, 0),
             t50_rect: rect(0, 0, 0, 0),
             tstop_rect: rect(0, 0, 0, 0),
+            clock24: cfg.clock24,
+            show_seconds: cfg.seconds,
+            clips_enabled: cfg.clips,
+            volume: audio::read_volume(),
+            muted: false,
+            vol_before_mute: 50,
+            battery: sysmon::battery(),
+            clips: clips::load(),
+            popup_clips: 0,
+            popup_vol: 0,
+            clip_rects: Vec::new(),
+            clip_hover: -1,
+            vol_slider: rect(0, 0, 0, 0),
+            vol_minus: rect(0, 0, 0, 0),
+            vol_mute: rect(0, 0, 0, 0),
+            vol_plus: rect(0, 0, 0, 0),
+            set24_rect: rect(0, 0, 0, 0),
+            setsec_rect: rect(0, 0, 0, 0),
+            hotkey_hwnd: 0,
         });
         STATE = Box::into_raw(s);
         let s = state();
@@ -235,6 +285,7 @@ pub fn run(try_mode: bool) {
         }
         if !s.bars.is_empty() {
             set_anchor(s, 0);
+            register_hotkey(s);
             SetTimer(s.hwnd, TIMER_ID, 500, 0);
             tick(s.hwnd);
         }
@@ -293,7 +344,15 @@ fn create_bar(s: &mut AppState, m: &Mon) {
             timer_rect: rect(0, 0, 0, 0),
             more_rect: rect(0, 0, 0, 0),
             more_from: 0,
+            hover_tray: -1,
+            prev_rect: rect(0, 0, 0, 0),
+            play_rect: rect(0, 0, 0, 0),
+            next_rect: rect(0, 0, 0, 0),
+            vol_rect: rect(0, 0, 0, 0),
+            clip_rect: rect(0, 0, 0, 0),
         };
+        // Tell this window when the clipboard changes (clipboard history).
+        AddClipboardFormatListener(hwnd);
         if !s.try_mode {
             let mut abd: APPBARDATA = zero();
             abd.cbSize = std::mem::size_of::<APPBARDATA>() as u32;
@@ -408,6 +467,7 @@ fn sync_bars(hwnd: HWND) {
         // Move the anchor to a bar that still exists.
         if bar_index(s.hwnd).is_none() {
             set_anchor(s, 0);
+            register_hotkey(s);
             SetTimer(s.hwnd, TIMER_ID, 500, 0);
         }
         if newbars {
@@ -468,6 +528,21 @@ fn tick(hwnd: HWND) {
                 dirty = true;
             }
         }
+        if s.ticks % 8 == 0 {
+            let v = audio::read_volume();
+            if v != s.volume {
+                s.volume = v;
+                if v > 0 {
+                    s.muted = false;
+                }
+                dirty = true;
+            }
+            let bat = sysmon::battery();
+            if bat != s.battery {
+                s.battery = bat;
+                dirty = true;
+            }
+        }
 
         if dirty {
             invalidate_all();
@@ -475,6 +550,27 @@ fn tick(hwnd: HWND) {
         let _ = hwnd;
         if popups::clock_visible() {
             InvalidateRect(s.popup_clock, std::ptr::null(), 0);
+        }
+        if popups::popup_visible(s.popup_vol) {
+            InvalidateRect(s.popup_vol, std::ptr::null(), 0);
+        }
+    }
+}
+
+// Ctrl+Alt+V opens clipboard history on the anchor bar window.
+fn register_hotkey(s: &mut AppState) {
+    unsafe {
+        if s.hotkey_hwnd != 0 {
+            UnregisterHotKey(s.hotkey_hwnd, 1);
+            s.hotkey_hwnd = 0;
+        }
+        if s.hwnd != 0 {
+            let ok = RegisterHotKey(s.hwnd, 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 0x56);
+            if ok != 0 {
+                s.hotkey_hwnd = s.hwnd;
+            } else {
+                log("hotkey: Ctrl+Alt+V is not available");
+            }
         }
     }
 }
@@ -552,11 +648,17 @@ fn paint_bar(hwnd: HWND) {
 
     // ---- Clock ----
     let now = now_local();
-    let cw = px(96.0);
+    let time_s = fmt_clock(now.wHour, now.wMinute, now.wSecond, s.clock24, s.show_seconds);
+    let cw = px(if s.show_seconds {
+        150.0
+    } else if s.clock24 {
+        96.0
+    } else {
+        112.0
+    });
     let cright = desktop_rect.left - px(8.0);
     let cleft = cright - cw;
     let clock_rect = rect(cleft, dock.top, cright, dock.bottom);
-    let time_s = format!("{:02}:{:02}", now.wHour, now.wMinute);
     let date_s = format!(
         "{} {} {}",
         now.wDay,
@@ -607,9 +709,61 @@ fn paint_bar(hwnd: HWND) {
         right_edge = tl;
     }
 
-    // ---- CPU / RAM chip ----
+    // ---- Tray pill: media keys, volume, clipboard ----
+    let tray_h = px(30.0);
+    let sw = px(26.0);
+    let vol_w = px(72.0);
+    let clip_w = px(42.0);
+    let tray_w = sw * 3 + vol_w + clip_w + px(10.0);
+    let tray_r = right_edge - px(6.0);
+    let tray_l = tray_r - tray_w;
+    let tray_rect = rect(tray_l, mid - tray_h / 2, tray_r, mid - tray_h / 2 + tray_h);
+    g.fill_round(tray_rect, tray_h / 2, PANEL);
+    let mut tx = tray_l + px(5.0);
+    let prev_rect = rect(tx, tray_rect.top, tx + sw, tray_rect.bottom);
+    tx += sw;
+    let play_rect = rect(tx, tray_rect.top, tx + sw, tray_rect.bottom);
+    tx += sw;
+    let next_rect = rect(tx, tray_rect.top, tx + sw, tray_rect.bottom);
+    tx += sw;
+    let vol_rect = rect(tx, tray_rect.top, tx + sw.max(vol_w), tray_rect.bottom);
+    tx += vol_w;
+    let clip_rect = rect(tx, tray_rect.top, tx + clip_w, tray_rect.bottom);
+    let hover_tray = s.bars[bi].hover_tray;
+    let center = DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX;
+    for (i, r) in [
+        (0, prev_rect),
+        (1, play_rect),
+        (2, next_rect),
+        (3, vol_rect),
+        (4, clip_rect),
+    ] {
+        if hover_tray == i {
+            g.fill_round(r, px(9.0), ACTIVE);
+        }
+    }
+    g.text("|<", prev_rect, font_small, ACCENT, center);
+    g.text(">", play_rect, font_small, ACCENT, center);
+    g.text(">|", next_rect, font_small, ACCENT, center);
+    let vol_label = if s.muted {
+        "VOL OFF".to_string()
+    } else {
+        format!("VOL {}%", s.volume)
+    };
+    g.text(
+        &vol_label,
+        vol_rect,
+        font_small,
+        if s.muted { WARN } else { TEXT },
+        center,
+    );
+    g.text("CLIP", clip_rect, font_small, ACCENT, center);
+    right_edge = tray_l;
+
+    // ---- CPU / RAM / battery chip ----
     let left_edge = dvx + px(11.0);
-    let stats_w = px(132.0);
+    let has_bat = s.battery.is_some();
+    let stats_w = px(if has_bat { 214.0 } else { 132.0 });
     let th = px(28.0);
     let stats_right = right_edge - px(4.0);
     let stats_left = stats_right - stats_w;
@@ -617,7 +771,16 @@ fn paint_bar(hwnd: HWND) {
     if show_stats {
         let r = rect(stats_left, mid - th / 2, stats_right, mid - th / 2 + th);
         g.fill_round(r, th / 2, PANEL);
-        let stats = format!("CPU {}%   RAM {}%", s.cpu, s.ram);
+        let stats = match s.battery {
+            Some((pct, charging)) => format!(
+                "CPU {}%  RAM {}%  BAT {}{}",
+                s.cpu,
+                s.ram,
+                pct,
+                if charging { "+" } else { "" }
+            ),
+            None => format!("CPU {}%  RAM {}%", s.cpu, s.ram),
+        };
         g.text(
             &stats,
             r,
@@ -719,6 +882,11 @@ fn paint_bar(hwnd: HWND) {
     b.buttons = buttons;
     b.more_rect = more_rect;
     b.more_from = more_from;
+    b.prev_rect = prev_rect;
+    b.play_rect = play_rect;
+    b.next_rect = next_rect;
+    b.vol_rect = vol_rect;
+    b.clip_rect = clip_rect;
 }
 
 // Popup list of app windows that do not fit on this bar.
@@ -792,14 +960,28 @@ unsafe extern "system" fn bar_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                 None => return 0,
             };
             let s = state();
-            let (hit_start, hit_clock, hit_more, hit_desktop, btn) = {
+            let (hit_start, hit_clock, hit_more, hit_desktop, btn, tray_hit) = {
                 let b = &s.bars[bi];
+                let tray = if inside(&b.prev_rect, x, y) {
+                    0
+                } else if inside(&b.play_rect, x, y) {
+                    1
+                } else if inside(&b.next_rect, x, y) {
+                    2
+                } else if inside(&b.vol_rect, x, y) {
+                    3
+                } else if inside(&b.clip_rect, x, y) {
+                    4
+                } else {
+                    -1
+                };
                 (
                     inside(&b.start_rect, x, y),
                     inside(&b.clock_rect, x, y) || (s.timer_end != 0 && inside(&b.timer_rect, x, y)),
                     inside(&b.more_rect, x, y),
                     inside(&b.desktop_rect, x, y),
                     b.button_at(x, y),
+                    tray,
                 )
             };
             set_anchor(s, bi);
@@ -807,6 +989,16 @@ unsafe extern "system" fn bar_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                 popups::toggle_start();
             } else if hit_clock {
                 popups::toggle_clock();
+            } else if tray_hit == 0 {
+                audio::media_key(VK_MEDIA_PREV_TRACK);
+            } else if tray_hit == 1 {
+                audio::media_key(VK_MEDIA_PLAY_PAUSE);
+            } else if tray_hit == 2 {
+                audio::media_key(VK_MEDIA_NEXT_TRACK);
+            } else if tray_hit == 3 {
+                popups::toggle_volume();
+            } else if tray_hit == 4 {
+                popups::toggle_clips();
             } else if hit_more {
                 open_more(hwnd, bi);
             } else if hit_desktop {
@@ -872,15 +1064,51 @@ unsafe extern "system" fn bar_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                 Some(i) => i,
                 None => return 0,
             };
-            let (target, over_more) = {
+            let (target, over_more, tray) = {
                 let b = &s.bars[bi];
-                (b.button_at(x, y).unwrap_or(0), inside(&b.more_rect, x, y))
+                let tray = if inside(&b.prev_rect, x, y) {
+                    0
+                } else if inside(&b.play_rect, x, y) {
+                    1
+                } else if inside(&b.next_rect, x, y) {
+                    2
+                } else if inside(&b.vol_rect, x, y) {
+                    3
+                } else if inside(&b.clip_rect, x, y) {
+                    4
+                } else {
+                    -1
+                };
+                (b.button_at(x, y).unwrap_or(0), inside(&b.more_rect, x, y), tray)
             };
             let b = &mut s.bars[bi];
-            if b.hover != target || b.hover_more != over_more {
+            if b.hover != target || b.hover_more != over_more || b.hover_tray != tray {
                 b.hover = target;
                 b.hover_more = over_more;
+                b.hover_tray = tray;
                 InvalidateRect(hwnd, std::ptr::null(), 0);
+            }
+            0
+        }
+        WM_CLIPBOARDUPDATE => {
+            let s = state();
+            if s.clips_enabled {
+                if let Some(t) = clips::read_text() {
+                    if !t.trim().is_empty() {
+                        clips::push(&mut s.clips, t);
+                        clips::save(&s.clips);
+                        if popups::popup_visible(s.popup_clips) {
+                            popups::resize_clips();
+                            InvalidateRect(s.popup_clips, std::ptr::null(), 0);
+                        }
+                    }
+                }
+            }
+            0
+        }
+        WM_HOTKEY => {
+            if wp == 1 {
+                popups::toggle_clips();
             }
             0
         }
@@ -919,6 +1147,14 @@ unsafe extern "system" fn bar_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             if s.popup_clock != 0 {
                 DestroyWindow(s.popup_clock);
                 s.popup_clock = 0;
+            }
+            if s.popup_clips != 0 {
+                DestroyWindow(s.popup_clips);
+                s.popup_clips = 0;
+            }
+            if s.popup_vol != 0 {
+                DestroyWindow(s.popup_vol);
+                s.popup_vol = 0;
             }
             if IsWindow(hwnd) != 0 {
                 DestroyWindow(hwnd);
