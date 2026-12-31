@@ -1,5 +1,5 @@
 use crate::apps;
-use crate::bar::{fmt_mmss, state};
+use crate::bar::{fmt_mmss, invalidate_all, state};
 use crate::ffi::*;
 use crate::util::*;
 use std::ffi::c_void;
@@ -398,8 +398,8 @@ pub fn toggle_clock() {
         let ww = (CLOCK_W as f32 * sc).round() as i32;
         let hh = (CLOCK_H as f32 * sc).round() as i32;
         let mut x = s.bar_rect.right - ww - (18.0 * sc).round() as i32;
-        if x < 0 {
-            x = 0;
+        if x < s.bar_rect.left {
+            x = s.bar_rect.left;
         }
         let y = (s.bar_rect.top - hh - (10.0 * sc).round() as i32).max(0);
         SetWindowPos(s.popup_clock, HWND_TOPMOST, x, y, ww, hh, SWP_SHOWWINDOW);
@@ -415,7 +415,7 @@ fn start_timer(minutes: u64) {
         s.timer_total = minutes * 60;
         s.timer_end = now + minutes * 60_000;
         s.timer_done_until = 0;
-        InvalidateRect(s.hwnd, std::ptr::null(), 0);
+        invalidate_all();
         InvalidateRect(s.popup_clock, std::ptr::null(), 0);
         log(&format!("timer: started {} min", minutes));
     }
@@ -639,7 +639,7 @@ unsafe extern "system" fn clock_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARA
                 if s.timer_end != 0 {
                     s.timer_end = 0;
                     s.timer_done_until = 0;
-                    InvalidateRect(s.hwnd, std::ptr::null(), 0);
+                    invalidate_all();
                     InvalidateRect(hwnd, std::ptr::null(), 0);
                 }
             }
