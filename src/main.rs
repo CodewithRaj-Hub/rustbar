@@ -4,9 +4,12 @@
 #![windows_subsystem = "windows"]
 
 mod apps;
+mod audio;
 mod bar;
+mod clips;
 mod ffi;
 mod popups;
+mod settings;
 mod sysmon;
 mod taskbar;
 mod util;
@@ -14,7 +17,7 @@ mod util;
 use ffi::*;
 use util::*;
 
-const VERSION: &str = "0.1.0";
+const VERSION: &str = "0.2.0";
 
 fn info_box(title: &str, text: &str) {
     let t = w(text);
@@ -43,7 +46,9 @@ fn main() {
              rustbar.exe --version  show the version\n\n\
              Bar: click an app to switch, again to minimize. Right-click an app for \
              a menu. Click the grid for Start and search. Click the clock for the \
-             calendar and the focus timer. The box at the far right shows the desktop.\n\n\
+             calendar, focus timer and clock settings. The tray pill has media keys, \
+             volume and clipboard history. Ctrl+Alt+V opens clipboard history. \
+             The box at the far right shows the desktop.\n\n\
              Data and log: %LOCALAPPDATA%\\Rust Bar\\rustbar.log\n\
              If Rust Bar crashes, a small guard process brings the taskbar back.",
         );

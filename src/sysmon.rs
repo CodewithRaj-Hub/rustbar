@@ -36,6 +36,20 @@ pub fn cpu_percent(prev: &mut (u64, u64, u64)) -> u32 {
     ((busy as f64 / total as f64) * 100.0).round().min(100.0) as u32
 }
 
+// Battery percent and charging state, when the PC has a battery.
+pub fn battery() -> Option<(u32, bool)> {
+    let mut st: SYSTEM_POWER_STATUS = zero();
+    let ok = unsafe { GetSystemPowerStatus(&mut st) };
+    if ok == 0 || (st.BatteryFlag & 128) != 0 {
+        return None;
+    }
+    if st.BatteryLifePercent == 255 {
+        return None;
+    }
+    let charging = (st.BatteryFlag & 8) != 0 || st.ACLineStatus == 1;
+    Some((st.BatteryLifePercent as u32, charging))
+}
+
 pub fn ram_percent() -> u32 {
     let mut m: MEMORYSTATUSEX = zero();
     m.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
