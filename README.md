@@ -24,6 +24,8 @@ Each release has `rustbar.exe` as an attached file. End users click it and save 
 ## Features
 
 - Replaces the taskbar: hides `Shell_TrayWnd` and the secondary taskbar windows, registers as an AppBar so maximized windows stop above the bar.
+- Works on every screen: one bar on each monitor, each with its own scale. A bar lists the windows on its own screen. Plug or unplug a screen and the bars follow.
+- Every open window is reachable: app buttons fill the bar, and the rest go into a `+N` button at the end that opens a list of the remaining windows.
 - Running-app buttons with icons and titles, active-window highlight; click to switch, click again to minimize.
 - Right-click an app: Bring to front, Minimize, Close window.
 - Start and search popup: built-in Windows tools plus shortcuts from both Start Menu folders; type to filter; Enter opens the first match; `Run "…"` opens a command, file or address.
@@ -93,13 +95,23 @@ The file is then at:
 
 Bump `version` in `Cargo.toml` and in `assets/icon.rc` before a new release.
 
+## Sign the exe (optional)
+
+Windows SmartScreen warns about unknown apps that have no digital signature. This is done by Windows, not by Rust Bar. A self-made certificate does not stop the warning. To sign the exe you need a code-signing certificate from a trusted certificate authority (or Azure Trusted Signing). Then run:
+
+```
+signtool sign /fd SHA256 /f cert.pfx /p PASSWORD rustbar.exe
+```
+
+`signtool` comes with the Windows SDK. With a valid signature, SmartScreen stops warning users.
+
 ## Code
 
 | File | Part |
 | --- | --- |
 | `src/ffi.rs` | Win32 bindings (raw FFI, no crates) |
 | `src/util.rs` | strings, colours, GDI drawing helpers, calendar maths |
-| `src/bar.rs` | bar window, AppBar, painting, mouse, 2 Hz refresh |
+| `src/bar.rs` | bar windows (one per screen), AppBar, painting, mouse, overflow list, 2 Hz refresh |
 | `src/popups.rs` | Start/search popup, clock/calendar/focus-timer popup |
 | `src/apps.rs` | window list, activation, show desktop, Start Menu launcher |
 | `src/sysmon.rs` | CPU and RAM counters |
@@ -109,9 +121,7 @@ Bump `version` in `Cargo.toml` and in `assets/icon.rc` before a new release.
 
 ## Known limits (0.1.0)
 
-- The Windows notification area (system tray icons) is not replaced. While Rust Bar hides the taskbar, tray icons are hidden too.
-- Primary screen only. Secondary screens keep the normal taskbar (hidden) and no Rust Bar.
+- The Windows notification area (system tray icons) is not replaced. Windows 11 draws the tray inside its own XAML taskbar, not in classic Win32 windows, so its icons cannot be moved into Rust Bar. While Rust Bar hides the taskbar, tray icons are hidden too. For full tray access, run `rustbar.exe --try` beside the normal taskbar.
 - Keyboard shortcuts of the Windows taskbar (Win+number, Win+A, Win+N) are not replaced.
-- The bar shows only as many app buttons as fit; there is no overflow list.
 - Run on Windows 11 only. This build was cross-compiled on Linux and has not been run on Windows yet. Use `--try` first.
-- The exe is unsigned, so Windows SmartScreen may warn on first start.
+- The exe is unsigned, so Windows SmartScreen may warn on first start. See "Sign the exe" above.
