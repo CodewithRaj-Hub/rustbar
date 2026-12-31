@@ -4,291 +4,112 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Rust Bar — a local-only taskbar for Windows 11, written in Rust</title>
-<meta name="description" content="Rust Bar replaces the Windows 11 taskbar with one small Rust exe. No installer, no account, no network code.">
+<meta name="description" content="Rust Bar replaces the Windows 11 taskbar with one small Rust exe. No installer, no account, no network code. MIT licence.">
 <link rel="icon" href="favicon.ico">
 <style>
-  :root {
-    --bg: #0d0f15;
-    --panel: #151923;
-    --panel2: #1b1f2b;
-    --line: #262c3a;
-    --text: #ebeef6;
-    --dim: #9aa3b5;
-    --rust: #e0713a;
-    --rust2: #f08a52;
-    --blue: #7aa2f7;
-  }
-  * { box-sizing: border-box; }
-  html { scroll-behavior: smooth; }
-  body {
-    margin: 0;
-    background: var(--bg);
-    color: var(--text);
-    font: 16px/1.6 "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
-  }
-  a { color: var(--blue); text-decoration: none; }
-  a:hover { text-decoration: underline; }
-  .wrap { width: min(1040px, 92vw); margin: 0 auto; }
-  header {
-    position: sticky; top: 0; z-index: 5;
-    background: rgba(13, 15, 21, .86);
-    backdrop-filter: blur(10px);
-    border-bottom: 1px solid var(--line);
-  }
-  header .wrap { display: flex; align-items: center; gap: 12px; height: 62px; }
-  header img { width: 30px; height: 30px; border-radius: 8px; }
-  header b { font-size: 17px; letter-spacing: .2px; }
-  header nav { margin-left: auto; display: flex; gap: 20px; font-size: 14px; }
-  header nav a { color: var(--dim); }
-  header nav a:hover { color: var(--text); text-decoration: none; }
-  @media (max-width: 640px) { header nav { display: none; } }
-
-  .hero { padding: 72px 0 40px; text-align: center; }
-  .hero img.logo {
-    width: 112px; height: 112px; border-radius: 26px;
-    box-shadow: 0 18px 50px rgba(224, 113, 58, .28), 0 0 0 1px var(--line);
-  }
-  .hero h1 {
-    font-size: clamp(36px, 7vw, 60px);
-    line-height: 1.05; margin: 22px 0 10px; letter-spacing: -1.2px;
-  }
-  .hero h1 span { color: var(--rust); }
-  .hero p.tag { font-size: clamp(17px, 2.2vw, 21px); color: var(--dim); max-width: 640px; margin: 0 auto; }
-  .buttons { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-top: 28px; }
-  .btn {
-    display: inline-flex; align-items: center; gap: 9px;
-    padding: 13px 24px; border-radius: 12px; font-weight: 600; font-size: 16px;
-    border: 1px solid var(--line); color: var(--text); background: var(--panel);
-    transition: transform .12s ease, border-color .12s ease, background .12s ease;
-  }
-  .btn:hover { text-decoration: none; transform: translateY(-1px); border-color: #3a4357; }
-  .btn.primary { background: linear-gradient(180deg, var(--rust2), var(--rust)); border-color: #c25a28; color: #1a0d06; }
-  .btn.primary:hover { filter: brightness(1.06); }
-  .btn small { font-weight: 500; opacity: .72; }
-  .note { color: var(--dim); font-size: 13px; margin-top: 14px; }
-
-  /* Fake taskbar preview: a floating dock, like the app draws it */
-  .preview {
-    margin: 46px auto 0; max-width: 940px;
-    border: 1px solid var(--line); border-radius: 18px; overflow: hidden;
-    background: #0a0c12; box-shadow: 0 24px 60px rgba(0, 0, 0, .5);
-  }
-  .preview .wall {
-    min-height: 190px; padding: 24px 18px 16px;
-    display: flex; flex-direction: column; justify-content: flex-end;
-    background:
-      radial-gradient(600px 220px at 18% 0%, rgba(122, 162, 247, .28), transparent 65%),
-      radial-gradient(520px 220px at 88% 30%, rgba(224, 113, 58, .24), transparent 65%),
-      linear-gradient(180deg, #141a2a, #0a0c12);
-  }
-  .bar {
-    display: flex; align-items: center; gap: 8px; padding: 8px 10px;
-    border-radius: 16px; border: 1px solid #343b4e;
-    background: linear-gradient(180deg, #1b1f2b, #0f1119);
-    box-shadow: 0 12px 30px rgba(0, 0, 0, .45);
-    font-size: 12px; color: var(--text); min-width: 0;
-  }
-  .bar .start { width: 32px; height: 32px; flex: none; border-radius: 10px; background: #202533; display: grid; place-items: center; }
-  .bar .mark { display: grid; grid-template-columns: 7px 7px; gap: 3px; }
-  .bar .mark i { width: 7px; height: 7px; border-radius: 2px; background: var(--blue); display: block; }
-  .bar .sep { width: 1px; height: 22px; flex: none; background: #2a3040; }
-  .bar .apps { display: flex; gap: 6px; flex: 1 1 auto; min-width: 0; overflow: hidden; }
-  .bar .pill {
-    display: inline-flex; align-items: center; gap: 7px; padding: 7px 11px;
-    border-radius: 10px; color: var(--dim); white-space: nowrap; flex: none;
-  }
-  .bar .pill.active { background: #2e354b; color: #eef1f8; position: relative; }
-  .bar .pill.active::after {
-    content: ""; position: absolute; left: 50%; bottom: 2px; width: 18px; height: 3px;
-    margin-left: -9px; border-radius: 2px; background: var(--blue);
-  }
-  .bar .dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; flex: none; }
-  .bar .right { display: flex; align-items: center; gap: 8px; flex: none; margin-left: auto; }
-  .bar .chip { border-radius: 999px; background: #181c27; padding: 6px 11px; color: var(--dim); font-size: 11px; white-space: nowrap; }
-  .bar .chip.rust { background: #3e241a; color: var(--rust2); font-weight: 600; }
-  .bar .clock { text-align: right; line-height: 1.15; padding: 0 2px; white-space: nowrap; }
-  .bar .clock b { font-size: 13px; font-weight: 700; }
-  .bar .clock small { display: block; color: var(--dim); font-size: 10px; }
-  .bar .desk { width: 30px; height: 30px; flex: none; border-radius: 10px; background: #202533; display: grid; place-items: center; }
-  .bar .desk span { width: 11px; height: 11px; border: 2px solid var(--blue); border-radius: 2px; display: block; }
-  @media (max-width: 760px) { .bar .apps .pill:nth-child(n+3) { display: none; } .bar .chip.stats { display: none; } }
-  @media (max-width: 480px) { .bar .apps .pill:nth-child(n+2) { display: none; } .bar .chip.rust { display: none; } }
-
-  section { padding: 56px 0; }
-  section h2 { font-size: clamp(24px, 3.4vw, 32px); margin: 0 0 8px; letter-spacing: -.4px; }
-  section p.lead { color: var(--dim); margin: 0 0 28px; max-width: 620px; }
-  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
-  @media (max-width: 820px) { .grid { grid-template-columns: repeat(2, 1fr); } }
-  @media (max-width: 540px) { .grid { grid-template-columns: 1fr; } }
-  .card {
-    background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px;
-  }
-  .card h3 { margin: 0 0 6px; font-size: 16px; }
-  .card p { margin: 0; color: var(--dim); font-size: 14px; }
-  .card .ico {
-    width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center;
-    background: rgba(224, 113, 58, .14); color: var(--rust2); font-size: 17px; margin-bottom: 12px;
-  }
-  .card.blue .ico { background: rgba(122, 162, 247, .14); color: var(--blue); }
-
-  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; align-items: start; }
-  @media (max-width: 820px) { .split { grid-template-columns: 1fr; } }
-  .checklist { list-style: none; padding: 0; margin: 0; }
-  .checklist li { padding: 7px 0 7px 28px; position: relative; color: var(--dim); }
-  .checklist li::before {
-    content: "✓"; position: absolute; left: 0; top: 7px;
-    color: var(--rust2); font-weight: 700;
-  }
-  pre {
-    margin: 0; background: #0a0c12; border: 1px solid var(--line); border-radius: 14px;
-    padding: 18px 20px; overflow-x: auto; font: 13px/1.7 ui-monospace, "Cascadia Mono", Consolas, monospace;
-    color: #d5dbea;
-  }
-  pre .c { color: #6b7488; }
-  pre .k { color: var(--rust2); }
-  .limits { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 22px 26px; }
-  .limits ul { margin: 0; padding-left: 18px; color: var(--dim); }
-  .limits li { margin: 5px 0; }
-  footer { border-top: 1px solid var(--line); padding: 28px 0 40px; color: var(--dim); font-size: 13px; }
-  footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  :root { --bg:#0d0f15; --panel:#151923; --line:#262c3a; --text:#ebeef6; --dim:#9aa3b5; --rust:#e0713a; --blue:#7aa2f7; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.6 "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; }
+  a { color:var(--blue); text-decoration:none; }
+  a:hover { text-decoration:underline; }
+  .wrap { width:min(1040px, 92vw); margin:0 auto; }
+  header { border-bottom:1px solid var(--line); }
+  header .wrap { display:flex; align-items:center; gap:12px; height:62px; }
+  header img { width:30px; height:30px; border-radius:8px; }
+  header b { font-size:17px; }
+  main { padding:40px 0 20px; }
+  h1 { font-size:clamp(30px, 5vw, 46px); line-height:1.1; margin:0 0 12px; }
+  h1 span { color:var(--rust); }
+  .lead { color:var(--dim); font-size:18px; max-width:720px; }
+  .btn { display:inline-block; background:var(--rust); color:#14161d; font-weight:600; padding:12px 20px; border-radius:10px; margin:18px 10px 0 0; }
+  h2 { font-size:26px; margin:44px 0 10px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(230px, 1fr)); gap:14px; margin-top:16px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:16px 18px; }
+  .card h3 { margin:0 0 6px; font-size:16px; }
+  .card p { margin:0; color:var(--dim); font-size:14.5px; }
+  .card.blue h3 { color:var(--blue); }
+  .card h3 { color:var(--rust); }
+  pre { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px 16px; overflow:auto; font:13.5px/1.55 Consolas, monospace; }
+  code { font-family:Consolas, monospace; }
+  ul { color:var(--dim); }
+  footer { border-top:1px solid var(--line); margin-top:40px; padding:20px 0; color:var(--dim); font-size:14px; }
+  footer .wrap { display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; }
 </style>
 </head>
 <body>
-
-<header>
-  <div class="wrap">
-    <img src="icon-512.png" alt="Rust Bar icon">
-    <b>Rust Bar</b>
-    <nav>
-      <a href="#features">Features</a>
-      <a href="#privacy">Privacy</a>
-      <a href="#run">Run</a>
-      <a href="#limits">Limits</a>
-    </nav>
-  </div>
-</header>
-
+<header><div class="wrap"><img src="icon.png" alt=""><b>Rust Bar</b></div></header>
 <main>
-  <div class="wrap hero">
-    <img class="logo" src="icon-512.png" alt="Rust Bar icon">
-    <h1>Rust <span>Bar</span></h1>
-    <p class="tag">A local-only taskbar for Windows 11, written in Rust. One small <code>.exe</code>. No installer, no account, no network code.</p>
-    <div class="buttons">
-      <a class="btn primary" href="rustbar.exe" download>Download rustbar.exe <small>343 KB</small></a>
-      <a class="btn" href="#features">See features</a>
-    </div>
-    <p class="note">Windows 11, 64-bit. Unsigned build, so SmartScreen may ask once. Run with <code>--try</code> first to test it beside your normal taskbar.</p>
-
-    <div class="preview" aria-hidden="true">
-      <div class="wall">
-        <div class="bar">
-          <span class="start"><span class="mark"><i></i><i></i><i></i><i></i></span></span>
-          <span class="sep"></span>
-          <span class="apps">
-            <span class="pill"><span class="dot" style="background:#e0713a"></span> File Explorer</span>
-            <span class="pill active"><span class="dot" style="background:#5ec28f"></span> Browser</span>
-            <span class="pill"><span class="dot" style="background:#c68cf0"></span> Terminal</span>
-            <span class="pill"><span class="dot" style="background:#f0c85e"></span> Notes</span>
-          </span>
-          <span class="right">
-            <span class="chip rust">25:00</span>
-            <span class="chip stats">CPU 12% · RAM 41%</span>
-            <span class="clock"><b>14:32</b><small>31 Dec 2026</small></span>
-            <span class="desk"><span></span></span>
-          </span>
-        </div>
-      </div>
-    </div>
+  <div class="wrap">
+    <h1>Your taskbar, rebuilt as a <span>Rust island bar</span>.</h1>
+    <p class="lead">Rust Bar takes the place of the Windows 11 taskbar. One small exe, no installer, no account, and no network code. MIT licence.</p>
+    <a class="btn" href="https://github.com/CodewithRaj-Hub/rustbar/releases/latest/download/rustbar.exe">Download rustbar.exe</a>
+    <a class="btn" style="background:var(--panel); color:var(--text); border:1px solid var(--line)" href="https://github.com/CodewithRaj-Hub/rustbar">Source on GitHub</a>
   </div>
 
   <section id="features">
     <div class="wrap">
       <h2>What it does</h2>
-      <p class="lead">A thin bar at the bottom of your screen. It does the normal taskbar work, plus a few things the normal taskbar leaves out.</p>
+      <p class="lead">A floating pill bar at the bottom of every screen. It does the normal taskbar work, plus the extras the normal taskbar leaves out.</p>
       <div class="grid">
-        <div class="card"><div class="ico">▦</div><h3>Real taskbar work</h3><p>Hides the Windows taskbar and takes its place as an AppBar. Maximized windows stop right above the bar.</p></div>
-        <div class="card"><div class="ico">▣</div><h3>Running apps</h3><p>Icons and titles for open windows. Click to switch. Click again to minimize. Right-click for bring to front, minimize or close.</p></div>
-        <div class="card blue"><div class="ico">⌕</div><h3>Start and search</h3><p>Type to filter Start Menu shortcuts. Press Enter to open the first match. The <code>Run "…"</code> row opens any command, file or address.</p></div>
-        <div class="card blue"><div class="ico">◷</div><h3>Clock and calendar</h3><p>Big time, full date and a month calendar with previous and next month buttons.</p></div>
-        <div class="card"><div class="ico">◉</div><h3>Focus timer</h3><p>Pick 15, 25 or 50 minutes. The bar shows a countdown. A beep and a "Done" note tell you when to stop.</p></div>
-        <div class="card"><div class="ico">◫</div><h3>CPU and RAM</h3><p>Live CPU and memory numbers in the bar. All values come from your own PC.</p></div>
-        <div class="card"><div class="ico">▭</div><h3>Show desktop</h3><p>One button at the far right minimizes all windows. Click again to bring them back.</p></div>
-        <div class="card blue"><div class="ico">⛨</div><h3>Crash guard</h3><p>A tiny helper process puts the Windows taskbar back if Rust Bar is closed or crashes.</p></div>
-        <div class="card"><div class="ico">⚙</div><h3>No admin, no install</h3><p>One file. No setup, no service, no system file is changed. Delete the file to remove it.</p></div>
+        <div class="card"><h3>Real taskbar work</h3><p>Hides the Windows taskbar and takes its place as an AppBar. Maximized windows stop above the bar.</p></div>
+        <div class="card"><h3>Running apps</h3><p>Icons and titles for open windows. Click to switch. Click again to minimize. Right-click for bring to front, minimize or close.</p></div>
+        <div class="card blue"><h3>Start and search</h3><p>Type to filter Start Menu shortcuts. Enter opens the first match. The <code>Run "..."</code> row opens any command, file or address.</p></div>
+        <div class="card blue"><h3>Media keys</h3><p>Previous, play/pause and next in the tray pill.</p></div>
+        <div class="card"><h3>Volume</h3><p>Live output volume in the bar. Click it for a slider, -10, Mute and +10.</p></div>
+        <div class="card blue"><h3>Clipboard history</h3><p>Keeps the last 30 text clips on your PC. Click CLIP or press Ctrl+Alt+V; click a clip to copy it back.</p></div>
+        <div class="card blue"><h3>Clock and calendar</h3><p>Big time, full date, month calendar with previous and next month buttons, and 24-hour or 12-hour form.</p></div>
+        <div class="card"><h3>Focus timer</h3><p>Pick 15, 25 or 50 minutes. The bar shows a countdown. A beep and a "Done" note tell you when to stop.</p></div>
+        <div class="card"><h3>CPU, RAM and battery</h3><p>Live CPU, memory and battery numbers in the bar. All values come from your own PC.</p></div>
+        <div class="card"><h3>Show desktop</h3><p>One button at the far right minimizes all windows. Click again to bring them back.</p></div>
+        <div class="card blue"><h3>Every screen</h3><p>One bar on each monitor. Each bar shows the apps on its own screen. Extra windows go into a <code>+N</code> list.</p></div>
+        <div class="card"><h3>Crash guard</h3><p>A tiny helper process puts the Windows taskbar back if Rust Bar is closed or crashes.</p></div>
       </div>
     </div>
   </section>
 
   <section id="privacy">
-    <div class="wrap split">
-      <div>
-        <h2>Private by design</h2>
-        <p class="lead">Rust Bar has no network code at all. Not "off by default" — the code is not there.</p>
-        <ul class="checklist">
-          <li>Imports only local Windows DLLs: USER32, GDI32, SHELL32, KERNEL32, dwmapi, ntdll, msvcrt.</li>
-          <li>No winhttp, wininet or ws2_32 in the import table. Nothing can leave the PC.</li>
-          <li>No update check, no telemetry, no account, no cloud.</li>
-          <li>Zero Rust dependencies. The program calls Windows directly.</li>
-          <li>Log stays local in <code>%LOCALAPPDATA%\Rust Bar\rustbar.log</code>.</li>
-        </ul>
-      </div>
-      <div>
-        <div class="card" style="margin-bottom:14px">
-          <h3>Check it yourself</h3>
-          <p>In a terminal on Windows:</p>
-        </div>
-        <pre><span class="c">:: list the DLLs the exe needs</span>
+    <div class="wrap">
+      <h2>Private by design</h2>
+      <p class="lead">Rust Bar has no network code at all. Not "off by default" — the code is not there.</p>
+      <ul>
+        <li>Imports only local Windows DLLs: USER32, GDI32, SHELL32, KERNEL32, dwmapi, winmm, ntdll, msvcrt.</li>
+        <li>No winhttp, wininet, ws2_32 or urlmon in the import table. Nothing can leave the PC.</li>
+        <li>No update check, no telemetry, no account, no cloud.</li>
+        <li>Zero Rust dependencies. The program calls Windows directly.</li>
+        <li>Settings, clipboard history and log stay in <code>%LOCALAPPDATA%\Rust Bar</code>.</li>
+      </ul>
+      <pre>:: list the DLLs the exe needs
 dumpbin /imports rustbar.exe
-<span class="c">:: or with objdump</span>
+:: or with objdump
 objdump -p rustbar.exe | findstr "DLL Name"</pre>
-      </div>
     </div>
   </section>
 
   <section id="run">
     <div class="wrap">
       <h2>How to run</h2>
-      <p class="lead">Put <code>rustbar.exe</code> in any folder. Then start it from a terminal or a shortcut.</p>
-      <div class="split">
-        <pre><span class="k">rustbar.exe</span>            replace the Windows taskbar
-<span class="k">rustbar.exe --try</span>      run beside the normal taskbar
-<span class="k">rustbar.exe --restore</span>  bring the Windows taskbar back
-<span class="k">rustbar.exe --quit</span>     stop a running Rust Bar
-<span class="k">rustbar.exe --version</span>  show the version
-<span class="k">rustbar.exe --help</span>     show this list</pre>
-        <div class="card">
-          <h3>Build it from source</h3>
-          <p>You need Rust and the Visual Studio C++ build tools on Windows.</p>
-          <pre style="margin-top:12px">cargo build --release</pre>
-          <p style="margin-top:12px">There are no dependencies. The icon and version info live in <code>assets/icon.rc</code>.</p>
-        </div>
-      </div>
+      <pre>rustbar.exe            replace the Windows taskbar
+rustbar.exe --try      run beside the normal taskbar
+rustbar.exe --restore  bring the Windows taskbar back
+rustbar.exe --quit     stop a running Rust Bar
+rustbar.exe --version  show the version
+rustbar.exe --help     show this list</pre>
+      <p class="lead">Build from source with Rust and the Visual Studio C++ build tools: <code>cargo build --release</code>. There are no dependencies.</p>
     </div>
   </section>
 
   <section id="limits">
     <div class="wrap">
-      <h2>Known limits (0.1.0)</h2>
-      <div class="limits">
-        <ul>
-          <li>The system tray (notification area) is not replaced. Tray icons are hidden while Rust Bar is on.</li>
-          <li>Primary screen only. Other screens keep their normal taskbar, hidden, with no Rust Bar.</li>
-          <li>Win+number, Win+A and Win+N do not open Rust Bar yet.</li>
-          <li>The bar shows app buttons until it is full. There is no overflow list yet.</li>
-          <li>This build was cross-compiled on Linux and has not been run on Windows yet. Start with <code>--try</code>.</li>
-          <li>The exe is unsigned. Windows SmartScreen may warn on the first start.</li>
-        </ul>
-      </div>
+      <h2>Known limits (0.2.0)</h2>
+      <ul>
+        <li>The system tray (notification area) is not replaced. Tray icons are hidden while Rust Bar is on.</li>
+        <li>Win+number, Win+A and Win+N do not open Rust Bar yet.</li>
+        <li>This build was cross-compiled on Linux and has not been run on Windows yet. Start with <code>--try</code>.</li>
+        <li>The exe is unsigned. Windows SmartScreen may warn on the first start. A code-signing certificate removes this warning.</li>
+      </ul>
     </div>
   </section>
 </main>
-
-<footer>
-  <div class="wrap">
-    <span>Rust Bar 0.1.0 — local-only taskbar for Windows 11, written in Rust.</span>
-    <span>MIT license · No network code</span>
-  </div>
-</footer>
-
+<footer><div class="wrap"><span>Rust Bar 0.2.0 — local-only taskbar for Windows 11, written from scratch in Rust.</span><span>MIT license · No network code</span></div></footer>
 </body>
 </html>
