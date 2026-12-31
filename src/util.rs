@@ -258,6 +258,25 @@ pub const WEEKDAYS: [&str; 7] = [
     "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
 ];
 
+// Clock text in 24-hour or 12-hour form, with or without seconds.
+pub fn fmt_clock(h: u16, m: u16, s: u16, clock24: bool, secs: bool) -> String {
+    if clock24 {
+        if secs {
+            format!("{:02}:{:02}:{:02}", h, m, s)
+        } else {
+            format!("{:02}:{:02}", h, m)
+        }
+    } else {
+        let h12 = if h % 12 == 0 { 12 } else { h % 12 };
+        let ampm = if h < 12 { "AM" } else { "PM" };
+        if secs {
+            format!("{}:{:02}:{:02} {}", h12, m, s, ampm)
+        } else {
+            format!("{}:{:02} {}", h12, m, ampm)
+        }
+    }
+}
+
 pub fn days_from_civil(y: i32, m: u32, d: u32) -> i64 {
     let y = if m <= 2 { y - 1 } else { y } as i64;
     let era = if y >= 0 { y } else { y - 399 } / 400;
