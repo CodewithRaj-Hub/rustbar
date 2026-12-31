@@ -10,8 +10,8 @@ pub struct Row {
     pub icon: HICON,
 }
 
-const START_W: i32 = 440;
-const START_ROW_H: f32 = 40.0;
+const START_W: i32 = 460;
+const START_ROW_H: f32 = 44.0;
 const CLOCK_W: i32 = 324;
 const CLOCK_H: i32 = 362;
 const MAX_ROWS: usize = 9;
@@ -124,9 +124,9 @@ fn start_geom() -> (i32, i32, i32, i32) {
     let sc = s.scale;
     let rows = s.start_rows.len().max(1) as i32;
     let w = (START_W as f32 * sc).round() as i32;
-    let h = ((50.0 + 10.0 + START_ROW_H * rows as f32) * sc).round() as i32;
-    let x = s.bar_rect.left + (10.0 * sc).round() as i32;
-    let y = s.bar_rect.top - h - (8.0 * sc).round() as i32;
+    let h = ((58.0 + START_ROW_H * rows as f32 + 10.0) * sc).round() as i32;
+    let x = s.bar_rect.left + (20.0 * sc).round() as i32;
+    let y = s.bar_rect.top - h - (10.0 * sc).round() as i32;
     (x, y.max(0), w, h)
 }
 
@@ -191,15 +191,17 @@ fn paint_start(hwnd: HWND) {
     };
     let g = Gfx { dc: buf.mem };
     let ww = buf.rc.right;
+    let hh = buf.rc.bottom;
     let sc = s.scale;
     let px = |v: f32| -> i32 { (v * sc).round() as i32 };
 
-    g.fill(buf.rc, PANEL);
+    // Rounded panel with a thin edge.
+    g.card(rect(0, 0, ww, hh), px(18.0), PANEL, EDGE);
 
-    // Search field
-    let sb = rect(px(10.0), px(10.0), ww - px(10.0), px(46.0));
-    g.fill(sb, FIELD);
-    let tr = rect(sb.left + px(12.0), sb.top, sb.right - px(10.0), sb.bottom);
+    // Search field: a pill.
+    let sb = rect(px(10.0), px(11.0), ww - px(10.0), px(49.0));
+    g.fill_round(sb, px(19.0), FIELD);
+    let tr = rect(sb.left + px(16.0), sb.top, sb.right - px(14.0), sb.bottom);
     if s.start_query.is_empty() {
         g.text(
             "Search apps, settings or type a command",
@@ -217,16 +219,16 @@ fn paint_start(hwnd: HWND) {
             DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
         );
         let tw = g.text_width(&s.start_query, s.font_pop);
-        let cx = sb.left + px(12.0) + tw + px(2.0);
-        if cx < sb.right - px(4.0) {
-            g.fill(rect(cx, sb.top + px(9.0), cx + px(2.0), sb.bottom - px(9.0)), ACCENT);
+        let cx = tr.left + tw + px(2.0);
+        if cx < sb.right - px(8.0) {
+            g.fill_round(rect(cx, sb.top + px(11.0), cx + px(2.0), sb.bottom - px(11.0)), px(1.0), ACCENT);
         }
     }
 
     // Rows
     s.start_rects.clear();
     let rh = px(START_ROW_H);
-    let mut y = px(52.0);
+    let mut y = px(58.0);
     if s.start_rows.is_empty() {
         g.text(
             "No results",
@@ -239,32 +241,40 @@ fn paint_start(hwnd: HWND) {
         return;
     }
     for (i, row) in s.start_rows.iter().enumerate() {
-        let r = rect(px(8.0), y, ww - px(8.0), y + rh);
-        s.start_rects.push(r);
-        if i == s.start_sel || i as i32 == s.start_hover {
-            g.fill(r, ACTIVE);
+        let r = rect(px(8.0), y + px(2.0), ww - px(8.0), y + rh - px(2.0));
+        s.start_rects.push(rect(px(8.0), y, ww - px(8.0), y + rh));
+        let selected = i == s.start_sel || i as i32 == s.start_hover;
+        if selected {
+            g.fill_round(r, px(11.0), ACTIVE);
+            g.fill_round(
+                rect(r.left + px(1.0), r.top + px(9.0), r.left + px(4.0), r.bottom - px(9.0)),
+                px(2.0),
+                ACCENT,
+            );
         }
         let isz = px(24.0);
-        let ix = r.left + px(12.0);
-        let iy = r.top + (rh - isz) / 2;
+        let ix = r.left + px(14.0);
+        let iy = r.top + (r.bottom - r.top - isz) / 2;
         if row.icon != 0 {
             g.icon(row.icon, ix, iy, isz);
         } else {
-            g.fill(rect(ix, iy, ix + isz, iy + isz), TRACK);
-            let initial: String = row.display.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default();
+            g.fill_round(rect(ix, iy, ix + isz, iy + isz), px(7.0), RUST_SOFT);
+            let glyph = if row.display.starts_with("Run ") { ">".to_string() } else {
+                row.display.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default()
+            };
             g.text(
-                &initial,
+                &glyph,
                 rect(ix, iy, ix + isz, iy + isz),
                 s.font,
-                ACCENT,
+                if row.display.starts_with("Run ") { RUST } else { ACCENT },
                 DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
             );
         }
         g.text(
             &row.display,
-            rect(ix + isz + px(12.0), r.top, r.right - px(10.0), r.bottom),
+            rect(ix + isz + px(12.0), r.top, r.right - px(12.0), r.bottom),
             s.font_pop,
-            TEXT,
+            if row.display.starts_with("Run ") { RUST } else { TEXT },
             DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
         );
         y += rh;
@@ -387,11 +397,11 @@ pub fn toggle_clock() {
         let sc = s.scale;
         let ww = (CLOCK_W as f32 * sc).round() as i32;
         let hh = (CLOCK_H as f32 * sc).round() as i32;
-        let mut x = s.bar_rect.right - ww - (10.0 * sc).round() as i32;
+        let mut x = s.bar_rect.right - ww - (18.0 * sc).round() as i32;
         if x < 0 {
             x = 0;
         }
-        let y = (s.bar_rect.top - hh - (8.0 * sc).round() as i32).max(0);
+        let y = (s.bar_rect.top - hh - (10.0 * sc).round() as i32).max(0);
         SetWindowPos(s.popup_clock, HWND_TOPMOST, x, y, ww, hh, SWP_SHOWWINDOW);
         SetForegroundWindow(s.popup_clock);
         InvalidateRect(s.popup_clock, std::ptr::null(), 0);
@@ -419,16 +429,18 @@ fn paint_clock(hwnd: HWND) {
     };
     let g = Gfx { dc: buf.mem };
     let ww = buf.rc.right;
+    let hh = buf.rc.bottom;
     let sc = s.scale;
     let px = |v: f32| -> i32 { (v * sc).round() as i32 };
 
-    g.fill(buf.rc, PANEL);
+    // Rounded panel with a thin edge.
+    g.card(rect(0, 0, ww, hh), px(18.0), PANEL, EDGE);
 
     let now = now_local();
     let time_s = format!("{:02}:{:02}:{:02}", now.wHour, now.wMinute, now.wSecond);
     g.text(
         &time_s,
-        rect(0, px(10.0), ww, px(42.0)),
+        rect(0, px(12.0), ww, px(44.0)),
         s.font_big,
         TEXT,
         DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
@@ -443,12 +455,12 @@ fn paint_clock(hwnd: HWND) {
     );
     g.text(
         &date_s,
-        rect(0, px(42.0), ww, px(64.0)),
+        rect(0, px(44.0), ww, px(66.0)),
         s.font_pop,
         DIM,
         DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
     );
-    g.fill(rect(px(14.0), px(72.0), ww - px(14.0), px(73.0)), LINE);
+    g.fill_round(rect(px(18.0), px(74.0), ww - px(18.0), px(75.0)), px(1.0), EDGE);
 
     // Calendar month (with offset)
     let total = now.wYear as i32 * 12 + (now.wMonth as i32 - 1) + s.month_offset;
@@ -457,13 +469,15 @@ fn paint_clock(hwnd: HWND) {
     let header = format!("{} {}", MONTHS[(mm - 1) as usize], yy);
     g.text(
         &header,
-        rect(px(44.0), px(78.0), ww - px(44.0), px(102.0)),
+        rect(px(44.0), px(80.0), ww - px(44.0), px(104.0)),
         s.font_pop,
         TEXT,
         DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
     );
-    s.cal_prev = rect(px(12.0), px(80.0), px(42.0), px(102.0));
-    s.cal_next = rect(ww - px(42.0), px(80.0), ww - px(12.0), px(102.0));
+    s.cal_prev = rect(px(12.0), px(80.0), px(42.0), px(104.0));
+    s.cal_next = rect(ww - px(42.0), px(80.0), ww - px(12.0), px(104.0));
+    g.fill_round(s.cal_prev, px(8.0), SURFACE);
+    g.fill_round(s.cal_next, px(8.0), SURFACE);
     g.text(
         "<",
         s.cal_prev,
@@ -487,7 +501,7 @@ fn paint_clock(hwnd: HWND) {
         let x = grid_l + i as i32 * colw;
         g.text(
             n,
-            rect(x, px(104.0), x + colw, px(122.0)),
+            rect(x, px(108.0), x + colw, px(126.0)),
             s.font_small,
             DIM,
             DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
@@ -496,7 +510,7 @@ fn paint_clock(hwnd: HWND) {
     let first = weekday_mon0(yy, mm, 1) as i32;
     let dim = days_in_month(yy, mm) as i32;
     let cellh = px(21.0);
-    let gy = px(124.0);
+    let gy = px(126.0);
     let today = s.month_offset == 0;
     for day in 1..=dim {
         let idx = first + day - 1;
@@ -507,17 +521,17 @@ fn paint_clock(hwnd: HWND) {
         let r = rect(x, y, x + colw, y + cellh);
         let is_today = today && day == now.wDay as i32;
         if is_today {
-            g.fill(rect(x + px(3.0), y + px(1.0), x + colw - px(3.0), y + cellh - px(1.0)), ACCENT);
+            g.fill_round(rect(x + px(3.0), y, x + colw - px(3.0), y + cellh), cellh / 2, ACCENT);
         }
         g.text(
             &day.to_string(),
             r,
             s.font_small,
-            if is_today { BG } else { TEXT },
+            if is_today { DOCK_BOT } else { TEXT },
             DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
         );
     }
-    g.fill(rect(px(14.0), px(262.0), ww - px(14.0), px(263.0)), LINE);
+    g.fill_round(rect(px(18.0), px(262.0), ww - px(18.0), px(263.0)), px(1.0), EDGE);
 
     // Focus timer
     g.text(
@@ -544,10 +558,14 @@ fn paint_clock(hwnd: HWND) {
         let r = rect(x, by, x + bw, by + bh);
         *slot = r;
         let is_stop = label == "Stop";
-        g.fill(r, if is_stop && running { ACTIVE } else { TRACK });
+        if is_stop && running {
+            g.fill_round(r, px(9.0), RUST_SOFT);
+        } else {
+            g.fill_round(r, px(9.0), SURFACE);
+        }
         let col = if is_stop {
             if running {
-                WARN
+                RUST
             } else {
                 DIM
             }
