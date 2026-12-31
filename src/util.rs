@@ -1,6 +1,17 @@
 use crate::ffi::*;
 use std::path::PathBuf;
 
+#[link(name = "gdi32")]
+extern "system" {
+    fn CreateRoundRectRgn(x1: i32, y1: i32, x2: i32, y2: i32, w: i32, h: i32) -> isize;
+    fn FillRgn(hdc: HDC, hrgn: isize, hbr: HBRUSH) -> BOOL;
+}
+
+#[link(name = "user32")]
+extern "system" {
+    fn SetWindowRgn(hWnd: HWND, hRgn: isize, bRedraw: BOOL) -> i32;
+}
+
 pub fn w(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
@@ -26,16 +37,22 @@ pub fn inside(r: &RECT, x: i32, y: i32) -> bool {
 }
 
 // Colours (COLORREF is 0x00BBGGRR)
-pub const BG: u32 = rgb(17, 19, 25);
-pub const PANEL: u32 = rgb(27, 30, 39);
-pub const FIELD: u32 = rgb(38, 42, 56);
-pub const HOVER: u32 = rgb(31, 35, 46);
-pub const ACTIVE: u32 = rgb(41, 46, 62);
+pub const DOCK_TOP: u32 = rgb(27, 31, 43);
+pub const DOCK_BOT: u32 = rgb(15, 17, 25);
+pub const PANEL: u32 = rgb(24, 27, 37);
+pub const FIELD: u32 = rgb(34, 39, 53);
+pub const HOVER: u32 = rgb(35, 40, 56);
+pub const ACTIVE: u32 = rgb(46, 53, 75);
 pub const TRACK: u32 = rgb(45, 50, 64);
 pub const LINE: u32 = rgb(42, 46, 58);
+pub const EDGE: u32 = rgb(52, 59, 78);
+pub const SURFACE: u32 = rgb(32, 37, 51);
+pub const SURFACE_HI: u32 = rgb(44, 51, 70);
 pub const ACCENT: u32 = rgb(122, 162, 247);
-pub const TEXT: u32 = rgb(235, 238, 246);
-pub const DIM: u32 = rgb(150, 157, 175);
+pub const RUST: u32 = rgb(224, 113, 58);
+pub const RUST_SOFT: u32 = rgb(62, 36, 26);
+pub const TEXT: u32 = rgb(238, 241, 248);
+pub const DIM: u32 = rgb(150, 158, 178);
 pub const WARN: u32 = rgb(247, 193, 122);
 
 pub fn data_dir() -> PathBuf {
@@ -87,17 +104,65 @@ pub fn set_round_corners(hwnd: HWND, pref: u32) {
     }
 }
 
+// Rounds the window shape itself: the window fills its box, but only the
+// rounded dock is drawn and clickable. Used for the floating bar.
+pub fn set_window_round_region(hwnd: HWND, r: RECT, radius: i32) {
+    unsafe {
+        let hr = CreateRoundRectRgn(r.left, r.top, r.right + 1, r.bottom + 1, radius * 2, radius * 2);
+        if hr != 0 {
+            SetWindowRgn(hwnd, hr, 1);
+        }
+    }
+}
+
 pub struct Gfx {
     pub dc: HDC,
 }
 
 impl Gfx {
-    pub fn fill(&self, r: RECT, color: u32) {
+    // Filled rectangle with rounded corners.
+    pub fn fill_round(&self, r: RECT, radius: i32, color: u32) {
         unsafe {
+            let hr = CreateRoundRectRgn(r.left, r.top, r.right + 1, r.bottom + 1, radius * 2, radius * 2);
+            if hr == 0 {
+                return;
+            }
             let br = CreateSolidBrush(color);
-            FillRect(self.dc, &r, br);
+            FillRgn(self.dc, hr, br);
             DeleteObject(br);
+            DeleteObject(hr);
         }
+    }
+
+    // Vertical gradient, one line at a time.
+    pub fn vgrad(&self, r: RECT, top: u32, bot: u32) {
+        let h = r.bottom - r.top;
+        if h <= 0 {
+            return;
+        }
+        let ch = |c: u32, sh: u32| ((c >> sh) & 0xFF) as f32;
+        let mix = |a: u32, b: u32, t: f32| -> u32 {
+            let f = |sh: u32| -> u32 {
+                (ch(a, sh) + (ch(b, sh) - ch(a, sh)) * t).round().clamp(0.0, 255.0) as u32
+            };
+            rgb(f(0), f(8), f(16))
+        };
+        unsafe {
+            for y in r.top..r.bottom {
+                let t = (y - r.top) as f32 / (h - 1).max(1) as f32;
+                let color = mix(top, bot, t);
+                let sb = CreateSolidBrush(color);
+                let line = rect(r.left, y, r.right, y + 1);
+                FillRect(self.dc, &line, sb);
+                DeleteObject(sb);
+            }
+        }
+    }
+
+    // Rounded card with a 1px edge: edge colour outside, fill colour inside.
+    pub fn card(&self, r: RECT, radius: i32, fill: u32, edge: u32) {
+        self.fill_round(r, radius, edge);
+        self.fill_round(rect(r.left + 1, r.top + 1, r.right - 1, r.bottom - 1), (radius - 1).max(1), fill);
     }
 
     pub fn text(&self, s: &str, mut r: RECT, font: HFONT, color: u32, flags: u32) {
