@@ -4,7 +4,15 @@ A local-only taskbar for Windows 11, written in Rust. One small `.exe`, no insta
 
 Rust Bar takes the place of the Windows taskbar: a thin bar at the bottom of the screen with running apps, Start and search, a clock with calendar and a focus timer, CPU/RAM read-out and a show-desktop button.
 
-Download page: see `docs/index.html`. Page live at https://rustbar-lb7ain-preview.freebuff.site
+![Rust Bar icon](assets/icon.png)
+
+## Download
+
+Get the ready-made exe from the Releases page:
+
+<https://github.com/CodewithRaj-Hub/rustbar/releases/latest>
+
+Each release has `rustbar.exe` as an attached file. End users click it and save the file.
 
 ## Private by design
 
@@ -41,7 +49,19 @@ rustbar.exe --help
 
 ## Build
 
-On Windows with Rust and the Visual Studio C++ build tools:
+On Windows:
+
+1. Install Rust: <https://rustup.rs>.
+2. Install the Visual Studio C++ build tools (the "Desktop development with C++" workload). Rust needs them to link the exe.
+3. Install Python and Pillow, then make the icon files (they are generated, not stored):
+
+```
+pip install pillow
+cd assets
+python make_icon.py
+```
+
+4. Build:
 
 ```
 cargo build --release
@@ -49,16 +69,29 @@ cargo build --release
 
 The exe is in `target\release\rustbar.exe`. There are no dependencies.
 
-The icon and version info are in `assets/icon.rc`. The icon pictures (`assets/icon.ico`, `assets/icon.png`) and the compiled object (`assets/icon.o`) are build files, not stored here. Make them first:
+To embed the icon and version info, compile `assets/icon.rc` to `assets/icon.o` with `windres` (from MinGW-w64), then build with the object file:
 
 ```
-python assets/make_icon.py                      (needs Pillow)
-windres assets/icon.rc -O coff -o assets/icon.o (GNU tools)
+windres assets/icon.rc -O coff -o assets/icon.o
 set RUSTFLAGS=-C link-arg=%CD%\assets\icon.o
 cargo build --release
 ```
 
-Without the icon step the program still builds, but the exe has no icon and no version info.
+## Put a new exe online
+
+End users download the exe from GitHub Releases:
+
+1. Open <https://github.com/CodewithRaj-Hub/rustbar/releases>.
+2. Click **Draft a new release**.
+3. Set the tag (for example `v0.1.0`) and the title.
+4. Attach your new `rustbar.exe` to the release.
+5. Click **Publish release**.
+
+The file is then at:
+
+<https://github.com/CodewithRaj-Hub/rustbar/releases/latest/download/rustbar.exe>
+
+Bump `version` in `Cargo.toml` and in `assets/icon.rc` before a new release.
 
 ## Code
 
@@ -72,8 +105,7 @@ Without the icon step the program still builds, but the exe has no icon and no v
 | `src/sysmon.rs` | CPU and RAM counters |
 | `src/taskbar.rs` | hide/show the Windows taskbar, guard process |
 | `src/main.rs` | command line, single instance, startup |
-| `assets/` | icon script and version resource |
-| `docs/` | download page (add `rustbar.exe`, `icon.png` and `favicon.ico` before GitHub Pages) |
+| `assets/` | icon, version resource, icon drawing script |
 
 ## Known limits (0.1.0)
 
