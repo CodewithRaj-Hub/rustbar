@@ -18,6 +18,16 @@ pub type WPARAM = usize;
 pub type LPARAM = isize;
 pub type LRESULT = isize;
 pub type UINT = u32;
+pub type HMONITOR = isize;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct MONITORINFO {
+    pub cbSize: u32,
+    pub rcMonitor: RECT,
+    pub rcWork: RECT,
+    pub dwFlags: u32,
+}
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -186,6 +196,7 @@ pub const WM_LBUTTONDOWN: u32 = 0x0201;
 pub const WM_RBUTTONUP: u32 = 0x0205;
 pub const WM_GETICON: u32 = 0x007F;
 pub const WM_APP: u32 = 0x8000;
+pub const WM_DISPLAYCHANGE: u32 = 0x007E;
 
 pub const WA_INACTIVE: u32 = 0;
 pub const VK_BACK: u32 = 0x08;
@@ -224,6 +235,8 @@ pub const CLEARTYPE_QUALITY: u32 = 5;
 pub const IDC_ARROW: usize = 32512;
 pub const SM_CXSCREEN: i32 = 0;
 pub const SM_CYSCREEN: i32 = 1;
+pub const MONITOR_DEFAULTTONEAREST: u32 = 2;
+pub const MONITORINFOF_PRIMARY: u32 = 1;
 
 pub const SPI_GETWORKAREA: u32 = 0x0030;
 pub const ABM_NEW: u32 = 0;
@@ -375,6 +388,7 @@ extern "system" {
         lpszWindow: *const u16,
     ) -> HWND;
     pub fn EnumWindows(lpEnumFunc: EnumProc, lParam: LPARAM) -> BOOL;
+    pub fn IsWindow(hWnd: HWND) -> BOOL;
     pub fn IsWindowVisible(hWnd: HWND) -> BOOL;
     pub fn IsIconic(hWnd: HWND) -> BOOL;
     pub fn GetWindowTextW(hWnd: HWND, lpString: *mut u16, nMaxCount: i32) -> i32;
@@ -411,6 +425,14 @@ extern "system" {
     pub fn SetProcessDpiAwarenessContext(value: isize) -> BOOL;
     pub fn GetDpiForWindow(hWnd: HWND) -> u32;
     pub fn GetSystemMetrics(nIndex: i32) -> i32;
+    pub fn EnumDisplayMonitors(
+        hdc: HDC,
+        lprcClip: *const RECT,
+        lpfnEnum: MonitorEnumProc,
+        dwData: LPARAM,
+    ) -> BOOL;
+    pub fn GetMonitorInfoW(hMonitor: HMONITOR, lpmi: *mut MONITORINFO) -> BOOL;
+    pub fn MonitorFromWindow(hwnd: HWND, dwFlags: u32) -> HMONITOR;
     pub fn DrawIconEx(
         hdc: HDC,
         xLeft: i32,
@@ -510,3 +532,4 @@ extern "system" {
 }
 
 pub type EnumProc = unsafe extern "system" fn(HWND, LPARAM) -> BOOL;
+pub type MonitorEnumProc = unsafe extern "system" fn(HMONITOR, HDC, *mut RECT, LPARAM) -> BOOL;
