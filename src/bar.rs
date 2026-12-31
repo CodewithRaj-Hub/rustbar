@@ -7,7 +7,8 @@ use crate::util::*;
 use std::ffi::c_void;
 
 pub const WM_APPBAR: u32 = WM_APP + 1;
-pub const BAR_H: i32 = 46;
+// Total space the bar reserves. The visible dock is inside it, with a small gap.
+pub const BAR_H: i32 = 58;
 const TIMER_ID: usize = 1;
 
 pub struct Btn {
@@ -83,6 +84,12 @@ fn mouse_pos(lp: LPARAM) -> (i32, i32) {
     let x = ((lp as u32) & 0xFFFF) as u16 as i16 as i32;
     let y = (((lp as u32) >> 16) & 0xFFFF) as u16 as i16 as i32;
     (x, y)
+}
+
+// Rounded shape of the floating dock, in window pixels.
+fn dock_rect(ww: i32, hh: i32, sc: f32) -> RECT {
+    let px = |v: f32| -> i32 { (v * sc).round() as i32 };
+    rect(px(8.0), px(4.0), ww - px(8.0), hh - px(4.0))
 }
 
 pub fn run(try_mode: bool) {
@@ -168,7 +175,6 @@ pub fn run(try_mode: bool) {
             return;
         }
         s.hwnd = hwnd;
-        set_round_corners(hwnd, DWMWCP_ROUNDSMALL);
 
         let dpi = GetDpiForWindow(hwnd);
         if dpi > 0 {
@@ -234,6 +240,7 @@ pub fn place_bar(s: &mut AppState) {
             let hh = abd.rc.bottom - abd.rc.top;
             if ww > 0 && hh > 0 {
                 MoveWindow(s.hwnd, abd.rc.left, abd.rc.top, ww, hh, 1);
+                set_window_round_region(s.hwnd, dock_rect(ww, hh, s.scale), (17.0 * s.scale) as i32);
             }
             s.bar_rect = abd.rc;
         } else {
@@ -250,7 +257,10 @@ pub fn place_bar(s: &mut AppState) {
                 }
             }
             let top = bottom - s.bar_h;
-            MoveWindow(s.hwnd, 0, top, sw, s.bar_h, 1);
+            let ww = sw;
+            let hh = s.bar_h;
+            MoveWindow(s.hwnd, 0, top, ww, hh, 1);
+            set_window_round_region(s.hwnd, dock_rect(ww, hh, s.scale), (17.0 * s.scale) as i32);
             s.bar_rect = rect(0, top, sw, bottom);
         }
     }
@@ -328,14 +338,27 @@ fn paint_bar(hwnd: HWND) {
     let sc = s.scale;
     let px = |v: f32| -> i32 { (v * sc).round() as i32 };
 
-    g.fill(buf.rc, BG);
-    g.fill(rect(0, 0, ww, 1), LINE);
+    // Floating dock: rounded by the window region, dark gradient, thin edges.
+    let dock = dock_rect(ww, hh, sc);
+    g.vgrad(dock, DOCK_TOP, DOCK_BOT);
+    // Soft highlight near the top edge and a darker line at the bottom.
+    g.fill_round(
+        rect(dock.left + px(70.0), dock.top, dock.right - px(70.0), dock.top + px(1.0)),
+        px(1.0),
+        SURFACE_HI,
+    );
+    g.fill_round(
+        rect(dock.left + px(20.0), dock.bottom - px(1.0), dock.right - px(20.0), dock.bottom),
+        px(1.0),
+        EDGE,
+    );
 
-    // Start button
-    let sz = px(32.0);
-    let sy = (hh - sz) / 2;
-    s.start_rect = rect(px(8.0), sy, px(8.0) + sz, sy + sz);
-    g.fill(s.start_rect, HOVER);
+    let mid = (dock.top + dock.bottom) / 2;
+
+    // ---- Start button ----
+    let sz = px(36.0);
+    s.start_rect = rect(dock.left + px(10.0), mid - sz / 2, dock.left + px(10.0) + sz, mid - sz / 2 + sz);
+    g.fill_round(s.start_rect, px(11.0), SURFACE);
     let q = px(7.0);
     let gap = px(3.0);
     let total = q * 2 + gap;
@@ -344,27 +367,32 @@ fn paint_bar(hwnd: HWND) {
     for i in 0..4 {
         let cx = ox + (i % 2) * (q + gap);
         let cy = oy + (i / 2) * (q + gap);
-        g.fill(rect(cx, cy, cx + q, cy + q), ACCENT);
+        g.fill_round(rect(cx, cy, cx + q, cy + q), px(2.0), ACCENT);
     }
 
-    // Show desktop button (far right)
-    let desk_w = px(18.0);
-    s.desktop_rect = rect(ww - desk_w, 0, ww, hh);
-    let gs = px(10.0);
-    let gx = s.desktop_rect.left + (desk_w - gs) / 2;
-    let gy = (hh - gs) / 2;
-    let t = (2.0 * sc).round().max(1.0) as i32;
-    g.fill(rect(gx, gy, gx + gs, gy + t), DIM);
-    g.fill(rect(gx, gy + gs - t, gx + gs, gy + gs), DIM);
-    g.fill(rect(gx, gy, gx + t, gy + gs), DIM);
-    g.fill(rect(gx + gs - t, gy, gx + gs, gy + gs), DIM);
+    // Divider after Start.
+    let dvx = s.start_rect.right + px(9.0);
+    g.fill_round(rect(dvx, mid - px(10.0), dvx + px(1.0), mid + px(10.0)), px(1.0), LINE);
 
-    // Clock
+    // ---- Show desktop button (far right) ----
+    let dw = px(32.0);
+    s.desktop_rect = rect(dock.right - px(9.0) - dw, mid - dw / 2, dock.right - px(9.0), mid - dw / 2 + dw);
+    g.fill_round(s.desktop_rect, px(10.0), SURFACE);
+    let gs = px(12.0);
+    let gx = s.desktop_rect.left + (dw - gs) / 2;
+    let gy = mid - gs / 2;
+    let t = (2.0 * sc).round().max(1.0) as i32;
+    g.fill_round(rect(gx, gy, gx + gs, gy + t), px(1.0), ACCENT);
+    g.fill_round(rect(gx, gy + gs - t, gx + gs, gy + gs), px(1.0), ACCENT);
+    g.fill_round(rect(gx, gy, gx + t, gy + gs), px(1.0), ACCENT);
+    g.fill_round(rect(gx + gs - t, gy, gx + gs, gy + gs), px(1.0), ACCENT);
+
+    // ---- Clock ----
     let now = now_local();
-    let cw = px(100.0);
-    let cright = s.desktop_rect.left - px(6.0);
+    let cw = px(96.0);
+    let cright = s.desktop_rect.left - px(8.0);
     let cleft = cright - cw;
-    s.clock_rect = rect(cleft, 0, cright, hh);
+    s.clock_rect = rect(cleft, dock.top, cright, dock.bottom);
     let time_s = format!("{:02}:{:02}", now.wHour, now.wMinute);
     let date_s = format!(
         "{} {} {}",
@@ -374,76 +402,80 @@ fn paint_bar(hwnd: HWND) {
     );
     g.text(
         &time_s,
-        rect(cleft, px(3.0), cright - px(4.0), px(27.0)),
+        rect(cleft, mid - px(19.0), cright - px(4.0), mid + px(1.0)),
         s.font_big,
         TEXT,
         DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
     );
     g.text(
         &date_s,
-        rect(cleft, px(25.0), cright - px(4.0), hh - px(2.0)),
+        rect(cleft, mid + px(1.0), cright - px(4.0), mid + px(17.0)),
         s.font_small,
         DIM,
         DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
     );
 
-    // Focus timer chip
+    // ---- Focus timer chip ----
     let tick_now = unsafe { GetTickCount64() };
     let timer_on = s.timer_end != 0 || tick_now < s.timer_done_until;
-    let mut right_edge = cleft;
+    let mut right_edge = cleft - px(4.0);
     s.timer_rect = rect(0, 0, 0, 0);
     if timer_on {
-        let tw = px(70.0);
-        let tr = cleft - px(8.0);
+        let tw = px(74.0);
+        let th = px(28.0);
+        let tr = right_edge - px(6.0);
         let tl = tr - tw;
-        s.timer_rect = rect(tl, px(10.0), tr, hh - px(10.0));
-        g.fill(s.timer_rect, TRACK);
-        let label = if s.timer_end != 0 {
+        s.timer_rect = rect(tl, mid - th / 2, tr, mid - th / 2 + th);
+        let done = s.timer_end == 0;
+        g.fill_round(s.timer_rect, th / 2, if done { RUST } else { RUST_SOFT });
+        let label = if !done {
             let ms = s.timer_end.saturating_sub(tick_now);
             fmt_mmss((ms + 999) / 1000)
         } else {
             "Done".to_string()
         };
-        let col = if s.timer_end != 0 { ACCENT } else { WARN };
         g.text(
             &label,
             s.timer_rect,
             s.font,
-            col,
+            if done { DOCK_BOT } else { RUST },
             DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
         );
         right_edge = tl;
     }
 
-    // System monitor text
-    let stats_right = right_edge - px(12.0);
-    let stats = format!("CPU {}%   RAM {}%", s.cpu, s.ram);
-    let room_for_stats = stats_right - (s.start_rect.right + px(170.0)) > px(120.0);
-    if room_for_stats {
+    // ---- CPU / RAM chip ----
+    let left_edge = dvx + px(11.0);
+    let stats_w = px(132.0);
+    let th = px(28.0);
+    let stats_right = right_edge - px(4.0);
+    let stats_left = stats_right - stats_w;
+    let show_stats = stats_left - px(12.0) - (left_edge + px(130.0)) > 0;
+    if show_stats {
+        let r = rect(stats_left, mid - th / 2, stats_right, mid - th / 2 + th);
+        g.fill_round(r, th / 2, PANEL);
+        let stats = format!("CPU {}%   RAM {}%", s.cpu, s.ram);
         g.text(
             &stats,
-            rect(stats_right - px(160.0), 0, stats_right, hh),
+            r,
             s.font_small,
             DIM,
-            DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+            DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
         );
     }
 
-    // App buttons
+    // ---- App buttons ----
     s.buttons.clear();
-    let x0 = s.start_rect.right + px(8.0);
-    let x1 = if room_for_stats {
-        stats_right - px(168.0)
-    } else {
-        stats_right
-    };
+    let x0 = left_edge;
+    let x1 = if show_stats { stats_left - px(12.0) } else { right_edge - px(6.0) };
     let bw = px(168.0);
-    let bgap = px(4.0);
+    let bh = px(38.0);
+    let bgap = px(6.0);
     let mut x = x0;
     if s.windows.is_empty() {
         g.text(
             "No open windows",
-            rect(x, 0, x1.max(x + px(120.0)), hh),
+            rect(x + px(6.0), dock.top, x1.max(x + px(120.0)), dock.bottom),
             s.font,
             DIM,
             DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
@@ -453,26 +485,28 @@ fn paint_bar(hwnd: HWND) {
         if x + bw > x1 {
             break;
         }
-        let r = rect(x, px(4.0), x + bw, hh - px(4.0));
+        let r = rect(x, mid - bh / 2, x + bw, mid - bh / 2 + bh);
         s.buttons.push(Btn { rect: r, hwnd: win.hwnd });
         let active = unsafe { GetForegroundWindow() } == win.hwnd;
         if active {
-            g.fill(r, ACTIVE);
-            g.fill(rect(x, r.bottom - px(2.0), x + bw, r.bottom), ACCENT);
+            g.fill_round(r, px(11.0), ACTIVE);
+            let cx = (r.left + r.right) / 2;
+            let uy = r.bottom - px(6.0);
+            g.fill_round(rect(cx - px(9.0), uy, cx + px(9.0), uy + px(3.0)), px(2.0), ACCENT);
         } else if s.hover == win.hwnd {
-            g.fill(r, HOVER);
+            g.fill_round(r, px(11.0), HOVER);
         }
-        let isz = px(20.0);
-        let iy = r.top + (r.bottom - r.top - isz) / 2;
-        let ix = x + px(10.0);
+        let isz = px(22.0);
+        let iy = mid - isz / 2;
+        let ix = x + px(11.0);
         if win.icon != 0 {
             g.icon(win.icon, ix, iy, isz);
         } else {
-            g.fill(rect(ix, iy, ix + isz, iy + isz), TRACK);
+            g.fill_round(rect(ix, iy, ix + isz, iy + isz), px(5.0), TRACK);
         }
         g.text(
             &win.title,
-            rect(ix + isz + px(8.0), r.top, x + bw - px(8.0), r.bottom),
+            rect(ix + isz + px(9.0), r.top, x + bw - px(10.0), r.bottom),
             s.font,
             if active { TEXT } else { DIM },
             DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
