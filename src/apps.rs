@@ -6,6 +6,7 @@ pub struct AppWindow {
     pub hwnd: HWND,
     pub title: String,
     pub icon: HICON,
+    pub monitor: HMONITOR,
 }
 
 pub struct Launcher {
@@ -89,7 +90,8 @@ unsafe extern "system" fn enum_cb(hwnd: HWND, lp: LPARAM) -> BOOL {
     if icon == 0 {
         icon = GetClassLongPtrW(hwnd, GCLP_HICONSM);
     }
-    ctx.list.push(AppWindow { hwnd, title, icon });
+    let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+    ctx.list.push(AppWindow { hwnd, title, icon, monitor });
     1
 }
 
