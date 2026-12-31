@@ -67,6 +67,17 @@ pub struct SYSTEMTIME {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct SYSTEM_POWER_STATUS {
+    pub ACLineStatus: u8,
+    pub BatteryFlag: u8,
+    pub BatteryLifePercent: u8,
+    pub SystemStatusFlag: u8,
+    pub BatteryLifeTime: u32,
+    pub BatteryFullLifeTime: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct MEMORYSTATUSEX {
     pub dwLength: u32,
     pub dwMemoryLoad: u32,
@@ -196,7 +207,6 @@ pub const WM_LBUTTONDOWN: u32 = 0x0201;
 pub const WM_RBUTTONUP: u32 = 0x0205;
 pub const WM_GETICON: u32 = 0x007F;
 pub const WM_APP: u32 = 0x8000;
-pub const WM_DISPLAYCHANGE: u32 = 0x007E;
 
 pub const WA_INACTIVE: u32 = 0;
 pub const VK_BACK: u32 = 0x08;
@@ -237,6 +247,7 @@ pub const SM_CXSCREEN: i32 = 0;
 pub const SM_CYSCREEN: i32 = 1;
 pub const MONITOR_DEFAULTTONEAREST: u32 = 2;
 pub const MONITORINFOF_PRIMARY: u32 = 1;
+pub const WM_DISPLAYCHANGE: u32 = 0x007E;
 
 pub const SPI_GETWORKAREA: u32 = 0x0030;
 pub const ABM_NEW: u32 = 0;
@@ -274,6 +285,18 @@ pub const MB_ICONWARNING: u32 = 0x30;
 
 pub const ERROR_ALREADY_EXISTS: u32 = 183;
 
+pub const CF_UNICODETEXT: u32 = 13;
+pub const GMEM_MOVEABLE: u32 = 0x0002;
+pub const KEYEVENTF_KEYUP: u32 = 0x0002;
+pub const WM_CLIPBOARDUPDATE: u32 = 0x031D;
+pub const WM_HOTKEY: u32 = 0x0312;
+pub const MOD_ALT: u32 = 0x0001;
+pub const MOD_CONTROL: u32 = 0x0002;
+pub const MOD_NOREPEAT: u32 = 0x4000;
+pub const VK_MEDIA_NEXT_TRACK: u32 = 0xB0;
+pub const VK_MEDIA_PREV_TRACK: u32 = 0xB1;
+pub const VK_MEDIA_PLAY_PAUSE: u32 = 0xB3;
+
 #[link(name = "kernel32")]
 extern "system" {
     pub fn GetModuleHandleW(lpModuleName: *const u16) -> HINSTANCE;
@@ -309,6 +332,11 @@ extern "system" {
         lpName: *const u16,
     ) -> HANDLE;
     pub fn Sleep(dwMilliseconds: u32);
+    pub fn GetSystemPowerStatus(lpStatus: *mut SYSTEM_POWER_STATUS) -> BOOL;
+    pub fn GlobalAlloc(uFlags: u32, dwBytes: usize) -> isize;
+    pub fn GlobalLock(hMem: isize) -> *mut c_void;
+    pub fn GlobalUnlock(hMem: isize) -> BOOL;
+    pub fn GlobalFree(hMem: isize) -> isize;
 }
 
 #[link(name = "user32")]
@@ -454,6 +482,23 @@ extern "system" {
     pub fn FillRect(hdc: HDC, lprc: *const RECT, hbr: HBRUSH) -> BOOL;
     pub fn DestroyIcon(hIcon: HICON) -> BOOL;
     pub fn MessageBeep(uType: u32) -> BOOL;
+    pub fn OpenClipboard(hWndNewOwner: HWND) -> BOOL;
+    pub fn CloseClipboard() -> BOOL;
+    pub fn EmptyClipboard() -> BOOL;
+    pub fn GetClipboardData(uFormat: u32) -> isize;
+    pub fn SetClipboardData(uFormat: u32, hMem: isize) -> isize;
+    pub fn IsClipboardFormatAvailable(format: u32) -> BOOL;
+    pub fn AddClipboardFormatListener(hwnd: HWND) -> BOOL;
+    pub fn RemoveClipboardFormatListener(hwnd: HWND) -> BOOL;
+    pub fn keybd_event(bVk: u8, bScan: u8, dwFlags: u32, dwExtraInfo: usize);
+    pub fn RegisterHotKey(hWnd: HWND, id: i32, fsModifiers: u32, vk: u32) -> BOOL;
+    pub fn UnregisterHotKey(hWnd: HWND, id: i32) -> BOOL;
+}
+
+#[link(name = "winmm")]
+extern "system" {
+    pub fn waveOutGetVolume(hwo: HANDLE, pdwVolume: *mut u32) -> u32;
+    pub fn waveOutSetVolume(hwo: HANDLE, dwVolume: u32) -> u32;
 }
 
 #[link(name = "gdi32")]
