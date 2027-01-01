@@ -181,6 +181,9 @@ pub const WS_POPUP: u32 = 0x8000_0000;
 pub const WS_VISIBLE: u32 = 0x1000_0000;
 pub const WS_EX_TOPMOST: u32 = 0x0000_0008;
 pub const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
+pub const WS_EX_LAYERED: u32 = 0x0008_0000;
+pub const LWA_ALPHA: u32 = 0x0000_0002;
+pub const LWA_COLORKEY: u32 = 0x0000_0001;
 pub const WS_EX_NOACTIVATE: u32 = 0x0800_0000;
 pub const CS_HREDRAW: u32 = 0x0002;
 pub const CS_VREDRAW: u32 = 0x0001;
@@ -254,6 +257,7 @@ pub const ABM_NEW: u32 = 0;
 pub const ABM_REMOVE: u32 = 1;
 pub const ABM_QUERYPOS: u32 = 2;
 pub const ABM_SETPOS: u32 = 3;
+pub const ABE_TOP: u32 = 1;
 pub const ABE_BOTTOM: u32 = 3;
 pub const ABN_POSCHANGED: u32 = 1;
 
@@ -264,6 +268,25 @@ pub const TPM_RIGHTBUTTON: u32 = 0x0002;
 pub const HWND_TOPMOST: HWND = -1;
 pub const SWP_NOACTIVATE: u32 = 0x0010;
 pub const SWP_SHOWWINDOW: u32 = 0x0040;
+
+pub const BI_RGB: u32 = 0;
+pub const DIB_RGB_COLORS: u32 = 0;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct BITMAPINFOHEADER {
+    pub biSize: u32,
+    pub biWidth: i32,
+    pub biHeight: i32,
+    pub biPlanes: u16,
+    pub biBitCount: u16,
+    pub biCompression: u32,
+    pub biSizeImage: u32,
+    pub biXPelsPerMeter: i32,
+    pub biYPelsPerMeter: i32,
+    pub biClrUsed: u32,
+    pub biClrImportant: u32,
+}
 
 pub const DWMWA_CLOAKED: u32 = 14;
 pub const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
@@ -360,6 +383,7 @@ extern "system" {
     pub fn DestroyWindow(hWnd: HWND) -> BOOL;
     pub fn ShowWindow(hWnd: HWND, nCmdShow: i32) -> BOOL;
     pub fn ShowWindowAsync(hWnd: HWND, nCmdShow: i32) -> BOOL;
+    pub fn SetLayeredWindowAttributes(hWnd: HWND, crKey: u32, bAlpha: u8, dwFlags: u32) -> BOOL;
     pub fn UpdateWindow(hWnd: HWND) -> BOOL;
     pub fn GetMessageW(
         lpMsg: *mut MSG,
@@ -504,6 +528,14 @@ extern "system" {
 #[link(name = "gdi32")]
 extern "system" {
     pub fn CreateCompatibleDC(hdc: HDC) -> HDC;
+    pub fn CreateDIBSection(
+        hdc: HDC,
+        pbmi: *const BITMAPINFOHEADER,
+        usage: u32,
+        ppvBits: *mut *mut c_void,
+        hSection: HANDLE,
+        offset: u32,
+    ) -> HBITMAP;
     pub fn CreateCompatibleBitmap(hdc: HDC, cx: i32, cy: i32) -> HBITMAP;
     pub fn SelectObject(hdc: HDC, h: isize) -> isize;
     pub fn DeleteObject(ho: isize) -> BOOL;

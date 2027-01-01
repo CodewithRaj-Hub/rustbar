@@ -1,8 +1,11 @@
-// Local clipboard history. Text only, stored in %LOCALAPPDATA%\Rust Bar\clips.txt
+//! Clipboard history file and real clipboard access.
+//! Rules (what is kept, how it is written) live in `rustbar_core::clipstore`.
+
 use crate::ffi::*;
 use crate::util::data_dir;
+use rustbar_core::clipstore;
 
-pub const MAX_CLIPS: usize = 30;
+pub use rustbar_core::clipstore::{push, MAX_CLIPS};
 
 // Read the text that is on the clipboard now.
 pub fn read_text() -> Option<String> {
@@ -63,72 +66,17 @@ pub fn write_text(text: &str) -> bool {
     }
 }
 
-// Keep the list newest first, with no duplicates.
-pub fn push(list: &mut Vec<String>, text: String) {
-    if text.trim().is_empty() || text.len() > 50_000 {
-        return;
-    }
-    list.retain(|c| c != &text);
-    list.insert(0, text);
-    list.truncate(MAX_CLIPS);
-}
-
-fn escape(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 4);
-    for c in s.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => {}
-            _ => out.push(c),
-        }
-    }
-    out
-}
-
-fn unescape(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut it = s.chars();
-    while let Some(c) = it.next() {
-        if c == '\\' {
-            match it.next() {
-                Some('n') => out.push('\n'),
-                Some('\\') => out.push('\\'),
-                Some(o) => {
-                    out.push('\\');
-                    out.push(o);
-                }
-                None => out.push('\\'),
-            }
-        } else {
-            out.push(c);
-        }
-    }
-    out
-}
-
 pub fn load() -> Vec<String> {
     let path = data_dir().join("clips.txt");
-    let mut v: Vec<String> = Vec::new();
-    if let Ok(text) = std::fs::read_to_string(path) {
-        for line in text.lines() {
-            if !line.is_empty() {
-                v.push(unescape(line));
-            }
-            if v.len() >= MAX_CLIPS {
-                break;
-            }
-        }
+    match std::fs::read_to_string(path) {
+        Ok(text) => clipstore::parse(&text),
+        Err(_) => Vec::new(),
     }
-    v
 }
 
 pub fn save(list: &[String]) {
     let path = data_dir().join("clips.txt");
-    let mut text = String::new();
-    for c in list.iter().take(MAX_CLIPS) {
-        text.push_str(&escape(c));
-        text.push('\n');
-    }
-    let _ = std::fs::write(path, text);
+    let tmp = data_dir().join("clips.txt.tmp");
+    let _ = std::fs::write(&tmp, clipstore::serialize(list));
+    let _ = std::fs::rename(&tmp, &path);
 }

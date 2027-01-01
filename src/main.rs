@@ -3,21 +3,11 @@
 
 #![windows_subsystem = "windows"]
 
-mod apps;
-mod audio;
-mod bar;
-mod clips;
-mod ffi;
-mod popups;
-mod settings;
-mod sysmon;
-mod taskbar;
-mod util;
+use rustbar_platform::ffi::*;
+use rustbar_platform::taskbar;
+use rustbar_platform::util::{log, w};
 
-use ffi::*;
-use util::*;
-
-const VERSION: &str = "0.2.0";
+const VERSION: &str = "0.3.0";
 
 fn info_box(title: &str, text: &str) {
     let t = w(text);
@@ -43,7 +33,8 @@ fn main() {
              rustbar.exe --try      run beside the normal taskbar, change nothing\n\
              rustbar.exe --restore  bring the Windows taskbar back now\n\
              rustbar.exe --quit     stop a running Rust Bar\n\
-             rustbar.exe --version  show the version\n\n\
+             rustbar.exe --version  show the version\n\
+             rustbar.exe --render bar out.png [scale=1.5]  save a picture of the bar\n\n\
              Bar: click an app to switch, again to minimize. Right-click an app for \
              a menu. Click the grid for Start and search. Click the clock for the \
              calendar, focus timer and clock settings. The tray pill has media keys, \
@@ -56,6 +47,22 @@ fn main() {
     }
     if has("--version") || has("-V") {
         info_box("Rust Bar", &format!("Rust Bar {}", VERSION));
+        return;
+    }
+    // Headless picture of a view, for checks and for the website tour frames.
+    if let Some(i) = args.iter().position(|a| a == "--render") {
+        let view = args.get(i + 1).map(String::as_str).unwrap_or("bar");
+        let out = args.get(i + 2).cloned().unwrap_or_else(|| "bar.png".to_string());
+        let scale = args
+            .iter()
+            .filter_map(|a| a.strip_prefix("scale="))
+            .filter_map(|s| s.parse::<f32>().ok())
+            .next()
+            .unwrap_or(1.0);
+        match rustbar_shell::render::render(view, std::path::Path::new(&out), scale) {
+            Ok(()) => {}
+            Err(e) => info_box("Rust Bar", &format!("Could not render: {e}")),
+        }
         return;
     }
     if let Some(i) = args.iter().position(|a| a == "--guard") {
@@ -103,7 +110,7 @@ fn main() {
         taskbar::spawn_guard();
     }
 
-    bar::run(try_mode);
+    rustbar_shell::run(try_mode);
 
     if !try_mode {
         taskbar::show();

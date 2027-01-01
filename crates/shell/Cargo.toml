@@ -1,0 +1,13 @@
+[package]
+name = "rustbar-shell"
+version = "0.4.0"
+edition = "2021"
+license = "MIT"
+description = "Rust Bar views and input: the bar, popups and the headless render check."
+
+[dependencies]
+rustbar-core = { path = "../core" }
+rustbar-motion = { path = "../motion" }
+rustbar-shapes = { path = "../shapes" }
+rustbar-compose = { path = "../compose" }
+rustbar-platform = { path = "../platform" }

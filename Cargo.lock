@@ -4,4 +4,51 @@ version = 4
 
 [[package]]
 name = "rustbar"
-version = "0.2.0"
+version = "0.4.0"
+dependencies = [
+ "rustbar-compose",
+ "rustbar-core",
+ "rustbar-platform",
+ "rustbar-shapes",
+ "rustbar-shell",
+]
+
+[[package]]
+name = "rustbar-compose"
+version = "0.3.0"
+dependencies = [
+ "rustbar-shapes",
+]
+
+[[package]]
+name = "rustbar-core"
+version = "0.3.0"
+dependencies = [
+ "rustbar-motion",
+]
+
+[[package]]
+name = "rustbar-motion"
+version = "0.3.0"
+
+[[package]]
+name = "rustbar-platform"
+version = "0.3.0"
+dependencies = [
+ "rustbar-core",
+]
+
+[[package]]
+name = "rustbar-shapes"
+version = "0.3.0"
+
+[[package]]
+name = "rustbar-shell"
+version = "0.4.0"
+dependencies = [
+ "rustbar-compose",
+ "rustbar-core",
+ "rustbar-motion",
+ "rustbar-platform",
+ "rustbar-shapes",
+]

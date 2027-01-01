@@ -1,0 +1,8 @@
+[package]
+name = "rustbar-motion"
+version = "0.3.0"
+edition = "2021"
+license = "MIT"
+description = "Damped springs that can be interrupted at any moment."
+
+[dependencies]

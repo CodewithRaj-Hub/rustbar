@@ -1,9 +1,13 @@
+//! Win32 helpers: wide strings, data folder, log, fonts, GDI drawing and
+//! double buffering. Pure math (clock, colours) lives in the other crates.
+
 use crate::ffi::*;
 use std::path::PathBuf;
 
 #[link(name = "gdi32")]
 extern "system" {
     fn CreateRoundRectRgn(x1: i32, y1: i32, x2: i32, y2: i32, w: i32, h: i32) -> isize;
+    fn CombineRgn(dst: isize, src1: isize, src2: isize, mode: i32) -> i32;
     fn FillRgn(hdc: HDC, hrgn: isize, hbr: HBRUSH) -> BOOL;
 }
 
@@ -36,7 +40,8 @@ pub fn inside(r: &RECT, x: i32, y: i32) -> bool {
     x >= r.left && x < r.right && y >= r.top && y < r.bottom
 }
 
-// Colours (COLORREF is 0x00BBGGRR)
+// Legacy flat colours used by the 0.2 views until they move to the theme tokens.
+// Kept unchanged here so the views' behaviour does not change in this step.
 pub const DOCK_TOP: u32 = rgb(27, 31, 43);
 pub const DOCK_BOT: u32 = rgb(15, 17, 25);
 pub const PANEL: u32 = rgb(24, 27, 37);
@@ -55,6 +60,7 @@ pub const TEXT: u32 = rgb(238, 241, 248);
 pub const DIM: u32 = rgb(150, 158, 178);
 pub const WARN: u32 = rgb(247, 193, 122);
 
+/// Data folder: `%LOCALAPPDATA%\Rust Bar` (or `./Rust Bar` when the variable is missing).
 pub fn data_dir() -> PathBuf {
     let base = std::env::var("LOCALAPPDATA").unwrap_or_else(|_| ".".to_string());
     let p = PathBuf::from(base).join("Rust Bar");
@@ -62,6 +68,7 @@ pub fn data_dir() -> PathBuf {
     p
 }
 
+/// Append one line to `rustbar.log` in the data folder. Never fails the caller.
 pub fn log(msg: &str) {
     use std::io::Write;
     let dir = data_dir();
@@ -111,6 +118,43 @@ pub fn set_window_round_region(hwnd: HWND, r: RECT, radius: i32) {
         let hr = CreateRoundRectRgn(r.left, r.top, r.right + 1, r.bottom + 1, radius * 2, radius * 2);
         if hr != 0 {
             SetWindowRgn(hwnd, hr, 1);
+        }
+    }
+}
+
+// Glass look: the window as a whole is a little see-through, so the desktop
+// shows faintly through the painted islands. Pixels in `key` are fully clear,
+// so the gaps between islands stay open even if the window region fails.
+// Needs WS_EX_LAYERED on the window.
+pub fn set_window_glass(hwnd: HWND, key: u32, alpha: u8) {
+    unsafe {
+        SetLayeredWindowAttributes(hwnd, key, alpha, LWA_ALPHA | LWA_COLORKEY);
+    }
+}
+
+// Window shape made of several rounded islands: the gaps between them stay
+// transparent and clicks there fall through to the window below.
+pub fn set_window_round_regions(hwnd: HWND, rects: &[(RECT, i32)]) {
+    const RGN_OR: i32 = 2;
+    unsafe {
+        let mut combined: isize = 0;
+        for (r, radius) in rects {
+            if r.right <= r.left || r.bottom <= r.top {
+                continue;
+            }
+            let hr = CreateRoundRectRgn(r.left, r.top, r.right + 1, r.bottom + 1, radius * 2, radius * 2);
+            if hr == 0 {
+                continue;
+            }
+            if combined == 0 {
+                combined = hr;
+            } else {
+                CombineRgn(combined, combined, hr, RGN_OR);
+                DeleteObject(hr);
+            }
+        }
+        if combined != 0 {
+            SetWindowRgn(hwnd, combined, 1);
         }
     }
 }
@@ -243,78 +287,6 @@ pub fn end_buffer(b: Buffer) {
 
 pub fn now_local() -> SYSTEMTIME {
     let mut st: SYSTEMTIME = zero();
-    unsafe { GetLocalTime(&mut st) };
+    unsafe { GetLocalTime(&mut st) }
     st
-}
-
-pub const MONTHS: [&str; 12] = [
-    "January", "February", "March", "April", "May", "June", "July", "August", "September",
-    "October", "November", "December",
-];
-pub const MONTHS_SHORT: [&str; 12] = [
-    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-];
-pub const WEEKDAYS: [&str; 7] = [
-    "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
-];
-
-// Clock text in 24-hour or 12-hour form, with or without seconds.
-pub fn fmt_clock(h: u16, m: u16, s: u16, clock24: bool, secs: bool) -> String {
-    if clock24 {
-        if secs {
-            format!("{:02}:{:02}:{:02}", h, m, s)
-        } else {
-            format!("{:02}:{:02}", h, m)
-        }
-    } else {
-        let h12 = if h % 12 == 0 { 12 } else { h % 12 };
-        let ampm = if h < 12 { "AM" } else { "PM" };
-        if secs {
-            format!("{}:{:02}:{:02} {}", h12, m, s, ampm)
-        } else {
-            format!("{}:{:02} {}", h12, m, ampm)
-        }
-    }
-}
-
-pub fn days_from_civil(y: i32, m: u32, d: u32) -> i64 {
-    let y = if m <= 2 { y - 1 } else { y } as i64;
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = y - era * 400;
-    let mp = (m as i64 + 9) % 12;
-    let doy = (153 * mp + 2) / 5 + d as i64 - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146097 + doe - 719468
-}
-
-// 0 = Monday .. 6 = Sunday
-pub fn weekday_mon0(y: i32, m: u32, d: u32) -> u32 {
-    let days = days_from_civil(y, m, d);
-    let sun0 = (days + 4).rem_euclid(7); // 1970-01-01 was Thursday
-    ((sun0 + 6) % 7) as u32
-}
-
-// 0 = Sunday .. 6 = Saturday
-pub fn weekday_sun0(y: i32, m: u32, d: u32) -> u32 {
-    let days = days_from_civil(y, m, d);
-    ((days + 4).rem_euclid(7)) as u32
-}
-
-pub fn is_leap(y: i32) -> bool {
-    (y % 4 == 0 && y % 100 != 0) || y % 400 == 0
-}
-
-pub fn days_in_month(y: i32, m: u32) -> u32 {
-    match m {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 => {
-            if is_leap(y) {
-                29
-            } else {
-                28
-            }
-        }
-        _ => 30,
-    }
 }

@@ -1,0 +1,8 @@
+[package]
+name = "rustbar-shapes"
+version = "0.3.0"
+edition = "2021"
+license = "MIT"
+description = "Colours, theme tokens, wallpaper palettes and rectangles for Rust Bar."
+
+[dependencies]

@@ -1,0 +1,9 @@
+[package]
+name = "rustbar-compose"
+version = "0.3.0"
+edition = "2021"
+license = "MIT"
+description = "Glass style and a small PNG writer for Rust Bar. Pure Rust, no OS calls."
+
+[dependencies]
+rustbar-shapes = { path = "../shapes" }

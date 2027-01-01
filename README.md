@@ -21,6 +21,40 @@ Each release has `rustbar.exe` as an attached file.
 - No update check, no telemetry, no account, no cloud services.
 - Settings, clipboard history and log stay in `%LOCALAPPDATA%\Rust Bar`.
 
+## Features (0.4.0 work in progress)
+
+Version 0.4.0 adds spring motion and a settings window on top of the rebuild toward
+`docs/smooth/DESIGN.md` and `docs/smooth/PLAN.md`. Name, no-network rule and data folder stay the
+same: Rust Bar, no network code, `%LOCALAPPDATA%\Rust Bar`.
+
+New in 0.4.0:
+
+- **Live pill**: the centre pill shows the timer, else the greeting with your name
+  ("Good morning, Rajkumar") and an accent dot, else a dot. Click it for the home panel.
+- **Smooth motion**: springs for hover (app buttons, Start, pill, clock, tray, show desktop),
+  the active-app highlight and underline (app switch) and the pill width. The 15 ms timer runs
+  only while something moves. `motion=full|calm|off`.
+- **Home panel** grows out of the pill rect (spring + fade).
+- **Settings window**: right-click an empty part of the bar → Settings... Pages: General
+  (language, name, size, clock, first day of week), Appearance (theme, accent, motion), Bar
+  (edge, hide by itself, full-width strip), Islands (stats, tray, seconds), Home panel, Start and
+  search, Clipboard, Shortcuts, Privacy, About. Every change saves `settings.ini` at once.
+- **Bar options wired**: `hide=never|always|reaching` auto-hide with edge reveal, `strip=1`
+  full-width strip, `size=70..150`, `stats=0`, `tray=0`.
+- The code is still only local crates. No Smooth code, text or images were copied.
+
+New in 0.3.0 (behaviour of the 0.2 bar is unchanged):
+
+- The code is split into local crates: `rustbar-motion` (springs), `rustbar-shapes` (colours, theme
+  tokens, wallpaper palettes, rectangles), `rustbar-core` (settings, clock math, clipboard rules,
+  bar layout), `rustbar-compose` (glass style, small PNG writer), `rustbar-platform` (Windows calls),
+  `rustbar-shell` (the bar, popups, render check). No external crates were added.
+- `rustbar.exe --render bar.png [scale=1.5]` saves a picture of the bar with made-up data (no window).
+- Settings keep the same file and keys; an unreadable settings file is now kept aside as
+  `settings.broken.ini`.
+
+The 0.2.0 feature list is below and still applies to the running bar.
+
 ## Features (0.2.0)
 
 - Replaces the taskbar: hides `Shell_TrayWnd` and the secondary taskbar windows, registers as an AppBar so maximized windows stop above the bar.
@@ -51,6 +85,7 @@ rustbar.exe --restore  bring the Windows taskbar back now
 rustbar.exe --quit     stop a running Rust Bar
 rustbar.exe --version
 rustbar.exe --help
+rustbar.exe --render bar.png [scale=1.5]  save a picture of the bar
 ```
 
 ## Build
@@ -101,17 +136,14 @@ signtool sign /fd SHA256 /f cert.pfx /p PASSWORD rustbar.exe
 
 | File | Part |
 | --- | --- |
-| `src/ffi.rs` | Win32 bindings (raw FFI, no crates) |
-| `src/util.rs` | strings, colours, GDI drawing helpers, clock and calendar maths |
-| `src/bar.rs` | bar windows (one per screen), AppBar, painting, mouse, tray pill, overflow list, 2 Hz refresh |
-| `src/popups.rs` | Start/search popup, clock/calendar/focus-timer popup, volume popup, clipboard popup |
-| `src/apps.rs` | window list, activation, show desktop, Start Menu launcher |
-| `src/audio.rs` | default output volume and media keys |
-| `src/clips.rs` | text clipboard read/write and history file |
-| `src/settings.rs` | settings file |
-| `src/sysmon.rs` | CPU, RAM and battery counters |
-| `src/taskbar.rs` | hide/show the Windows taskbar, guard process |
 | `src/main.rs` | command line, single instance, startup |
+| `crates/motion/` | spring solver (position, speed, target; interruptible) |
+| `crates/shapes/` | colours, theme tokens (light/dark), named wallpaper accents, palette from samples, rectangles |
+| `crates/core/` | settings text and fallback, clock and calendar math, clipboard rules, bar layout |
+| `crates/compose/` | glass style from theme tokens, small PNG writer |
+| `crates/platform/` | Win32 bindings, taskbar hide/guard, sound volume and media keys, window list and launcher, clipboard, CPU/RAM/battery, GDI drawing helpers |
+| `crates/shell/` | bar windows and painting, popups (Start, clock, volume, clipboard), `--render` |
+| `docs/smooth/` | design and plan for the 0.3 rebuild |
 | `assets/` | icon, version resource, icon drawing script |
 
 ## Known limits

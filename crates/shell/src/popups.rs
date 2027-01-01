@@ -1,10 +1,13 @@
-use crate::apps;
-use crate::audio;
 use crate::bar::{fmt_mmss, invalidate_all, state};
-use crate::clips;
-use crate::ffi::*;
-use crate::settings;
-use crate::util::*;
+use rustbar_core::clock::*;
+use rustbar_core::search;
+use rustbar_platform::apps;
+use rustbar_platform::store;
+use rustbar_platform::audio;
+use rustbar_platform::clipboard as clips;
+use rustbar_platform::configio as settings;
+use rustbar_platform::ffi::*;
+use rustbar_platform::util::*;
 use std::ffi::c_void;
 
 pub struct Row {
@@ -139,9 +142,16 @@ pub fn clock_visible() -> bool {
 
 // ---------------- Start / search popup ----------------
 
+/// Today's date for date sums ("today + 90").
+fn today() -> (i32, u32, u32) {
+    let st = now_local();
+    (st.wYear as i32, st.wMonth as u32, st.wDay as u32)
+}
+
 fn recompute(s: &mut crate::bar::AppState) {
     s.start_rows.clear();
-    let q = s.start_query.trim().to_lowercase();
+    let raw = s.start_query.trim().to_string();
+    let q = raw.to_lowercase();
     if q.is_empty() {
         for e in s.launcher.iter().take(MAX_ROWS) {
             s.start_rows.push(Row {
@@ -151,22 +161,53 @@ fn recompute(s: &mut crate::bar::AppState) {
             });
         }
     } else {
-        for e in s.launcher.iter() {
-            if e.lower.contains(&q) {
+        // Local commands first: "timer 10", "sum 2+2", "sum today + 90".
+        if let Some(b) = search::bang(&raw) {
+            match &b {
+                search::Bang::Timer(ms) => s.start_rows.push(Row {
+                    display: format!("Start timer {}", fmt_mmss((ms + 999) / 1000)),
+                    target: format!("#timer:{}", ms),
+                    icon: 0,
+                }),
+                search::Bang::Sum(expr_text) => {
+                    if let Some(ans) = search::bang_answer(&b, today()) {
+                        let _ = expr_text;
+                        s.start_rows.push(Row {
+                            display: format!("= {}   (Enter copies)", ans),
+                            target: format!("#copy:{}", ans),
+                            icon: 0,
+                        });
+                    }
+                }
+                search::Bang::Stopwatch => {}
+            }
+        }
+        // Apps by match quality, typo and keyboard-layout tolerance, with history first.
+        let entries: Vec<search::Entry> = s
+            .launcher
+            .iter()
+            .map(|e| search::Entry {
+                id: e.target.clone(),
+                name: e.name.clone(),
+                kind: search::EntryKind::App,
+            })
+            .collect();
+        for i in search::rank(&raw, &entries, &s.search_history) {
+            if let Some(e) = s.launcher.get(i) {
+                if s.start_rows.len() >= MAX_ROWS {
+                    break;
+                }
                 s.start_rows.push(Row {
                     display: e.name.clone(),
                     target: e.target.clone(),
                     icon: e.icon,
                 });
-                if s.start_rows.len() >= MAX_ROWS {
-                    break;
-                }
             }
         }
         if s.start_rows.len() < MAX_ROWS {
             s.start_rows.push(Row {
-                display: format!("Run \"{}\"", s.start_query.trim()),
-                target: s.start_query.trim().to_string(),
+                display: format!("Run \"{}\"", raw),
+                target: raw,
                 icon: 0,
             });
         }
@@ -208,6 +249,7 @@ fn show_start() {
 pub fn toggle_start() {
     unsafe {
         let s = state();
+        crate::home::hide_home();
         for h in [s.popup_clock, s.popup_clips, s.popup_vol] {
             if h != 0 && IsWindowVisible(h) != 0 {
                 ShowWindow(h, SW_HIDE);
@@ -238,7 +280,19 @@ fn launch_sel() {
         let idx = s.start_sel.min(s.start_rows.len() - 1);
         let target = s.start_rows[idx].target.clone();
         ShowWindow(s.popup_start, SW_HIDE);
-        apps::launch(&target);
+        if let Some(ms) = target.strip_prefix("#timer:") {
+            if let Ok(ms) = ms.parse::<u64>() {
+                start_timer_ms(ms);
+            }
+        } else if let Some(text) = target.strip_prefix("#copy:") {
+            clips::write_text(text);
+            log(&format!("search: copied answer ({})", text));
+        } else {
+            // Remember what was chosen for these letters.
+            search::remember(&mut s.search_history, &target);
+            store::save_history(&s.search_history);
+            apps::launch(&target);
+        }
     }
 }
 
@@ -445,6 +499,7 @@ fn mouse_pos(lp: LPARAM) -> (i32, i32) {
 pub fn toggle_clock() {
     unsafe {
         let s = state();
+        crate::home::hide_home();
         if s.popup_start != 0 && IsWindowVisible(s.popup_start) != 0 {
             ShowWindow(s.popup_start, SW_HIDE);
         }
@@ -472,7 +527,21 @@ pub fn toggle_clock() {
     }
 }
 
-fn start_timer(minutes: u64) {
+pub fn start_timer_ms(ms: u64) {
+    unsafe {
+        let s = state();
+        let now = GetTickCount64();
+        let ms = ms.max(1000);
+        s.timer_total = (ms + 999) / 1000;
+        s.timer_end = now + ms;
+        s.timer_done_until = 0;
+        invalidate_all();
+        InvalidateRect(s.popup_clock, std::ptr::null(), 0);
+        log(&format!("timer: started {} ms", ms));
+    }
+}
+
+pub fn start_timer(minutes: u64) {
     unsafe {
         let s = state();
         let now = GetTickCount64();
@@ -755,11 +824,11 @@ unsafe extern "system" fn clock_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARA
 }
 
 fn save_settings(s: &crate::bar::AppState) {
-    settings::save(&settings::Settings {
-        clock24: s.clock24,
-        seconds: s.show_seconds,
-        clips: s.clips_enabled,
-    });
+    let mut c = s.cfg.clone();
+    c.clock24 = s.clock24;
+    c.seconds = s.show_seconds;
+    c.clips = s.clips_enabled;
+    settings::save(&c);
 }
 
 // ---------------- Clipboard history popup ----------------
@@ -804,6 +873,7 @@ pub fn resize_clips() {
 pub fn toggle_clips() {
     unsafe {
         let s = state();
+        crate::home::hide_home();
         for h in [s.popup_start, s.popup_clock, s.popup_vol] {
             if h != 0 && IsWindowVisible(h) != 0 {
                 ShowWindow(h, SW_HIDE);
@@ -956,6 +1026,7 @@ fn vol_geom() -> (i32, i32, i32, i32) {
 pub fn toggle_volume() {
     unsafe {
         let s = state();
+        crate::home::hide_home();
         for h in [s.popup_start, s.popup_clock, s.popup_clips] {
             if h != 0 && IsWindowVisible(h) != 0 {
                 ShowWindow(h, SW_HIDE);
