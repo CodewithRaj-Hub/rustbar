@@ -1,7 +1,10 @@
 use crate::popups;
 use rustbar_compose::glass::GlassStyle;
 use rustbar_core::clock::*;
-use rustbar_core::config::{AccentChoice, Edge, MotionChoice, ThemeChoice};
+use rustbar_core::config::{
+    AccentChoice, BackdropChoice, BorderChoice, Edge, MotionChoice, MultiWindow, OpenApps,
+    ScrollOver, ThemeChoice,
+};
 use rustbar_core::home as home_text;
 use rustbar_motion::{Spring, CALM, QUICK};
 use rustbar_platform::apps::{self, AppWindow};
@@ -25,6 +28,20 @@ fn resolve_theme(cfg: &settings::Settings) -> Theme {
         AccentChoice::Rose => theme::ROSE,
     };
     theme::themed(mode, accent)
+}
+
+/// Window alpha for the glass backdrop choice. Lower is more see-through.
+fn glass_alpha(cfg: &settings::Settings, mode: Mode) -> u8 {
+    let base: u8 = match cfg.backdrop {
+        BackdropChoice::Live => 204,
+        BackdropChoice::Wallpaper => 228,
+        BackdropChoice::Solid => 255,
+    };
+    if mode == Mode::Light {
+        base.saturating_add(8).min(255)
+    } else {
+        base
+    }
 }
 use std::ffi::c_void;
 
@@ -91,9 +108,11 @@ pub fn user_name(s: &AppState) -> String {
     s.cfg.user_name(&env)
 }
 
+/// One app button on the bar: one icon per app, with all windows of that app.
 pub struct Btn {
     pub rect: RECT,
-    pub hwnd: HWND,
+    pub hwnds: Vec<HWND>,
+    pub title: String,
 }
 
 impl Btn {
@@ -137,8 +156,8 @@ pub struct Bar {
 }
 
 impl Bar {
-    fn button_at(&self, x: i32, y: i32) -> Option<HWND> {
-        self.buttons.iter().find(|b| b.hit(x, y)).map(|b| b.hwnd)
+    fn button_at(&self, x: i32, y: i32) -> Option<usize> {
+        self.buttons.iter().position(|b| b.hit(x, y))
     }
 }
 
@@ -230,6 +249,7 @@ pub struct AppState {
     pub set_mx: i32,
     pub set_my: i32,
     pub set_page: usize,
+    pub set_scroll: usize,
     pub set_focus_name: bool,
     pub hide_timer_on: bool,
 }
@@ -387,6 +407,7 @@ pub fn run(try_mode: bool) {
             set_mx: 0,
             set_my: 0,
             set_page: 0,
+            set_scroll: 0,
             set_focus_name: false,
             hide_timer_on: false,
             cfg,
@@ -467,7 +488,7 @@ fn create_bar(s: &mut AppState, m: &Mon) {
         let sz = s.cfg.size as f32 / 100.0;
         // Slightly see-through glass islands (the desktop shows through a little).
         // The key colour marks the gaps between islands as fully clear.
-        set_window_glass(hwnd, KEY_COLOR, if s.theme.mode == Mode::Light { 244 } else { 230 });
+        set_window_glass(hwnd, KEY_COLOR, glass_alpha(&s.cfg, s.theme.mode));
         let mut b = Bar {
             hwnd,
             monitor: m.hmon,
@@ -522,7 +543,8 @@ fn place_bar(s: &mut AppState, bi: usize) {
         let hmon = s.bars[bi].monitor;
         let hwnd = s.bars[bi].hwnd;
         let sc = s.bars[bi].scale;
-        let appbar = s.bars[bi].appbar;
+        // "Keep space for the bar" off: float over the work area instead.
+        let appbar = s.bars[bi].appbar && s.cfg.keep_space;
 
         let mut mi: MONITORINFO = zero();
         mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
@@ -814,7 +836,7 @@ pub fn on_settings_changed() {
         s.motion = s.cfg.motion;
         ensure_hide_timer(s);
         let sz = s.cfg.size as f32 / 100.0;
-        let alpha: u8 = if s.theme.mode == Mode::Light { 244 } else { 230 };
+        let alpha = glass_alpha(&s.cfg, s.theme.mode);
         for b in s.bars.iter_mut() {
             let sc = b.scale;
             for f in [b.font, b.font_small, b.font_big, b.font_pop] {
@@ -857,7 +879,12 @@ fn sync_targets(s: &mut AppState) {
             let hover_id = s.bars[bi].hover_id;
             let hover_more = s.bars[bi].hover_more;
             let hover_tray = s.bars[bi].hover_tray;
-            let btn_hwnds: Vec<HWND> = s.bars[bi].buttons.iter().map(|b| b.hwnd).collect();
+            let btn_hwnds: Vec<HWND> = s
+                .bars[bi]
+                .buttons
+                .iter()
+                .map(|b| b.hwnds.first().copied().unwrap_or(0))
+                .collect();
             let anims = &mut s.bars[bi].anims;
             if anims.hover_btn.len() < btn_hwnds.len() {
                 anims.hover_btn.resize(btn_hwnds.len(), Spring::new(0.0, 0.0));
@@ -1018,7 +1045,6 @@ fn paint_bar(hwnd: HWND) {
     let font_small = s.bars[bi].font_small;
     let font_big = s.bars[bi].font_big;
     let font_pop = s.bars[bi].font_pop;
-    let mon = s.bars[bi].monitor;
     let px = |v: f32| -> i32 { (v * sc).round() as i32 };
     // Copy the animated levels for this frame (0..1 each).
     let hover_start = s.bars[bi].anims.hover_start.pos.clamp(0.0, 1.0);
@@ -1043,13 +1069,22 @@ fn paint_bar(hwnd: HWND) {
     let uname = user_name(s);
     let motion_off = s.cfg.motion == MotionChoice::Off;
 
-    // Colours for this frame come from the theme tokens (settings: theme + accent).
+    // Glass colours for this frame, from the theme tokens and the glass settings.
     let thm = s.theme;
     let glass = GlassStyle::from_theme(&thm);
-    let c_edge = glass.fill.mix(thm.line, 0.55).to_colorref();
-    let c_fill = glass.fill.mix(thm.page, 0.10).mix(thm.accent, 0.07).to_colorref();
-    let c_gloss = glass.fill.mix(thm.rim, 0.20).mix(thm.accent, 0.12).to_colorref();
-    let c_rim_hi = thm.rim.mix(thm.accent, 0.22).to_colorref();
+    let border_off = s.cfg.border == BorderChoice::Off;
+    let tint = s.cfg.tint.min(100) as f32 / 100.0;
+    let edge_k = s.cfg.shadows.min(100) as f32 / 100.0;
+    // Body gradient: a light glass top that deepens towards the bottom.
+    let c_body_top = glass.fill.mix(thm.rim, 0.085).mix(thm.accent, 0.20 * tint).to_colorref();
+    let c_body_bot = glass.fill.mix(thm.page, 0.40).mix(thm.accent, 0.15 * tint).to_colorref();
+    let c_fill = c_body_top;
+    let c_edge = glass.fill.mix(thm.line, 0.70 * edge_k).mix(thm.rim, 0.10 * edge_k).to_colorref();
+    let c_rim_hi = match s.cfg.border {
+        BorderChoice::Off => c_body_top,
+        BorderChoice::Clearer => thm.rim.mix(thm.accent, 0.40).mix(thm.ink, 0.15).to_colorref(),
+        BorderChoice::Normal => thm.rim.mix(thm.accent, 0.22).to_colorref(),
+    };
     let c_surface = thm.quiet.to_colorref();
     let c_accent = thm.accent.to_colorref();
     let c_line = thm.line.to_colorref();
@@ -1064,31 +1099,32 @@ fn paint_bar(hwnd: HWND) {
 
     // Floating glass islands: one capsule per group, with the desktop showing
     // between them (the window region is the union of these rounded rects).
-    let top = px(8.0);
-    let bot = hh - px(8.0);
-    let ih = bot - top;
+    let edge_gap = s.cfg.bar_gap.min(14) as f32;
+    let top = px(edge_gap);
+    let bot = hh - px(edge_gap);
+    let ih = (bot - top).max(px(24.0));
     let mid = (top + bot) / 2;
     let gap = px(8.0);
     let margin = px(12.0);
-    let isl_rad = px(16.0);
+    let corner = s.cfg.corners.min(100) as f32 / 100.0;
+    let isl_rad = ((px(16.0) as f32 * corner).round() as i32).max(px(4.0));
+    let desk_rad = ((px(14.0) as f32 * corner).round() as i32).max(px(4.0));
     let mut regions: Vec<(RECT, i32)> = Vec::new();
     let island = |r: RECT, rad: i32| {
-        // Rim, body, glossy sheen over the top part, and a bright top edge.
-        g.fill_round(r, rad, c_edge);
-        let inner = rect(r.left + 1, r.top + 1, r.right - 1, r.bottom - 1);
-        g.fill_round(inner, (rad - 1).max(1), c_fill);
-        let h = inner.bottom - inner.top;
-        if h >= 6 && inner.right - inner.left >= 8 {
-            let sheen = rect(
-                inner.left + 1,
-                inner.top,
-                inner.right - 1,
-                inner.top + (h * 42 / 100).max(2),
-            );
-            g.fill_round(sheen, ((rad - 1) - 1).max(1), c_gloss);
-            let inset = (rad * 45 / 100).max(1);
+        let rad = rad.max(px(4.0));
+        // 1px rim, then a rounded body with a smooth top-to-bottom gradient, then
+        // a thin light line on top: clean glass without a hard band.
+        if !border_off {
+            g.fill_round(r, rad, c_edge);
+        }
+        let inset = if border_off { 0 } else { 1 };
+        let inner = rect(r.left + inset, r.top + inset, r.right - inset, r.bottom - inset);
+        let ir = (rad - inset).max(1);
+        g.fill_round_grad(inner, ir, c_body_top, c_body_bot);
+        if !border_off && inner.right - inner.left > px(20.0) && inner.bottom - inner.top > px(10.0) {
+            let ins = (ir * 60 / 100).max(2);
             g.fill_round(
-                rect(r.left + inset, r.top, r.right - inset, r.top + 1),
+                rect(inner.left + ins, inner.top, inner.right - ins, inner.top + 1),
                 1,
                 c_rim_hi,
             );
@@ -1097,10 +1133,16 @@ fn paint_bar(hwnd: HWND) {
     // Soft highlight that fades in when the pointer is over an island.
     let hover_fill = |r: RECT, rad: i32, lvl: f32| {
         if lvl > 0.01 {
+            let inset = if border_off { 1 } else { 2 };
             g.fill_round(
-                rect(r.left + 1, r.top + 1, r.right - 1, r.bottom - 1),
-                (rad - 3).max(1),
-                mixref(c_fill, c_hover, lvl),
+                rect(r.left + inset, r.top + inset, r.right - inset, r.bottom - inset),
+                (rad - 2 * inset).max(1),
+                mixref(c_body_top, c_body_bot, 0.35 + 0.35 * lvl),
+            );
+            g.fill_round(
+                rect(r.left + inset, r.top + inset, r.right - inset, r.bottom - inset),
+                (rad - 2 * inset).max(1),
+                mixref(c_body_top, c_hover, 0.55 * lvl),
             );
         }
     };
@@ -1111,11 +1153,54 @@ fn paint_bar(hwnd: HWND) {
         regions.push((full, isl_rad));
     }
 
+    // ---- Centre live pill: timer, else greeting or app name, else an accent dot.
+    // Find its rect first, so the islands on both sides never cover it.
+    let tick_now = unsafe { GetTickCount64() };
+    let timer_on = s.timer_end != 0 || tick_now < s.timer_done_until;
+    let done = s.timer_end == 0;
+    let hello = home_text::greeting_line(&uname, now_local().wHour);
+    // While the pointer is on an app icon, the pill shows that app name.
+    let hovered_name: Option<String> = if s.cfg.show_names && s.bars[bi].hover != 0 {
+        s.bars[bi]
+            .buttons
+            .iter()
+            .find(|b| b.hwnds.first().copied() == Some(s.bars[bi].hover))
+            .map(|b| b.title.clone())
+    } else {
+        None
+    };
+    let show_hello = !timer_on && s.cfg.greeting;
+    let show_text = !timer_on && (show_hello || hovered_name.is_some());
+    let pill_text = match &hovered_name {
+        Some(t) if !timer_on => t.clone(),
+        _ => hello.clone(),
+    };
+    let hello_w = if show_text { g.text_width(&pill_text, font_pop) } else { 0 };
+    let target_w = if timer_on {
+        px(92.0)
+    } else if show_text {
+        (px(18.0) + px(10.0) + hello_w + px(20.0)).max(px(46.0))
+    } else {
+        px(46.0)
+    };
+    let anims = &mut s.bars[bi].anims;
+    anims.pill_w.retarget(target_w as f32);
+    if !anims.pill_ready || motion_off {
+        anims.pill_w.settle();
+        anims.pill_ready = true;
+    }
+    let pill_w = anims.pill_w.pos.round() as i32;
+    let pill_h = px(34.0).min(ih - px(2.0)).max(px(20.0));
+    let cx = ww / 2;
+    let pill = rect(cx - pill_w / 2, mid - pill_h / 2, cx + pill_w / 2, mid + pill_h / 2);
+    let pill_rad = pill_h / 2;
+    let mut timer_rect = rect(0, 0, 0, 0);
+
     // ---- Right islands, right to left: show desktop, clock, tray, stats ----
     let dw = ih.max(px(42.0));
     let desktop_rect = rect(ww - margin - dw, mid - dw / 2, ww - margin, mid + dw / 2);
-    island(desktop_rect, px(14.0));
-    hover_fill(desktop_rect, px(14.0), hover_desktop);
+    island(desktop_rect, desk_rad);
+    hover_fill(desktop_rect, desk_rad, hover_desktop);
     let gs = px(13.0);
     let gx = desktop_rect.left + (dw - gs) / 2;
     let gy = mid - gs / 2;
@@ -1124,7 +1209,7 @@ fn paint_bar(hwnd: HWND) {
     g.fill_round(rect(gx, gy + gs - t, gx + gs, gy + gs), px(1.0), c_accent);
     g.fill_round(rect(gx, gy, gx + t, gy + gs), px(1.0), c_accent);
     g.fill_round(rect(gx + gs - t, gy, gx + gs, gy + gs), px(1.0), c_accent);
-    regions.push((desktop_rect, px(14.0)));
+    regions.push((desktop_rect, desk_rad));
 
     let now = now_local();
     let time_s = fmt_clock(now.wHour, now.wMinute, now.wSecond, s.clock24, s.show_seconds);
@@ -1219,7 +1304,9 @@ fn paint_bar(hwnd: HWND) {
     let has_bat = s.battery.is_some();
     let stats_w = px(if has_bat { 214.0 } else { 132.0 });
     let stats_rect = rect(right_x - stats_w, top, right_x, bot);
-    let show_stats = s.cfg.stats && stats_rect.left - gap > margin + px(170.0);
+    let show_stats = s.cfg.stats
+        && stats_rect.left - gap > margin + px(170.0)
+        && stats_rect.left >= pill.right + gap;
     if show_stats {
         island(stats_rect, isl_rad);
         let stats = match s.battery {
@@ -1238,32 +1325,7 @@ fn paint_bar(hwnd: HWND) {
     }
     let right_limit = right_x;
 
-    // ---- Centre live pill: timer, else greeting, else just an accent dot ----
-    let tick_now = unsafe { GetTickCount64() };
-    let timer_on = s.timer_end != 0 || tick_now < s.timer_done_until;
-    let done = s.timer_end == 0;
-    let hello = home_text::greeting_line(&uname, now.wHour);
-    let show_hello = !timer_on && s.cfg.greeting;
-    let hello_w = if show_hello { g.text_width(&hello, font_pop) } else { 0 };
-    let target_w = if timer_on {
-        px(92.0)
-    } else if show_hello {
-        (px(18.0) + px(10.0) + hello_w + px(20.0)).max(px(46.0))
-    } else {
-        px(46.0)
-    };
-    let anims = &mut s.bars[bi].anims;
-    anims.pill_w.retarget(target_w as f32);
-    if !anims.pill_ready || motion_off {
-        anims.pill_w.settle();
-        anims.pill_ready = true;
-    }
-    let pill_w = anims.pill_w.pos.round() as i32;
-    let pill_h = px(34.0);
-    let cx = ww / 2;
-    let pill = rect(cx - pill_w / 2, mid - pill_h / 2, cx + pill_w / 2, mid + pill_h / 2);
-    let pill_rad = pill_h / 2;
-    let mut timer_rect = rect(0, 0, 0, 0);
+    // ---- Centre live pill: draw it on top of the islands ----
     if timer_on {
         g.fill_round(pill, pill_rad, if done { c_accent } else { c_soft_accent });
         if hover_pill > 0.01 && !done {
@@ -1290,13 +1352,13 @@ fn paint_bar(hwnd: HWND) {
     } else {
         island(pill, pill_rad);
         hover_fill(pill, pill_rad, hover_pill);
-        if show_hello && pill_w > px(60.0) {
+        if show_text && pill_w > px(60.0) {
             let dot = px(4.0);
             let dx = pill.left + px(18.0);
             g.fill_round(rect(dx - dot, mid - dot, dx + dot, mid + dot), dot, c_accent);
             let tr = rect(dx + px(10.0), pill.top, pill.right - px(12.0), pill.bottom);
             g.text(
-                &hello,
+                &pill_text,
                 tr,
                 font_pop,
                 c_text,
@@ -1312,8 +1374,8 @@ fn paint_bar(hwnd: HWND) {
     }
     regions.push((pill, pill_rad));
 
-    // ---- Left island: Start and the open windows on this screen ----
-    let start_sz = px(34.0);
+    // ---- Left island: Start and one icon per open app ----
+    let start_sz = px(34.0).min(ih - px(2.0)).max(px(20.0));
     let start_rect = rect(
         margin + px(6.0),
         mid - start_sz / 2,
@@ -1322,38 +1384,39 @@ fn paint_bar(hwnd: HWND) {
     );
     let dvx = start_rect.right + px(8.0);
     let x0 = dvx + px(1.0) + px(8.0);
-    let max_right = right_limit - gap - px(6.0);
+    // Stop before the centre pill: app icons never cover the live pill.
+    let max_right = (right_limit - gap).min(pill.left - gap) - px(6.0);
     let bgap = px(4.0);
-    let bw = px(138.0);
-    let bh = px(34.0);
-    let mw = px(42.0);
+    let bw = px(40.0);
+    let bh = px(34.0).min(ih - px(2.0)).max(px(20.0));
+    let mw = px(40.0);
 
-    let wins: Vec<AppWindow> = s.windows.iter().filter(|w| w.monitor == mon).cloned().collect();
+    let groups = bar_groups(s, bi);
     let mut buttons: Vec<Btn> = Vec::new();
     let mut more_rect = rect(0, 0, 0, 0);
-    let mut more_from = wins.len();
+    let mut more_from = groups.len();
     let mut shown = 0usize;
     let mut has_more = false;
     let mut empty_text = "";
     let mut text_w = 0;
-    if wins.is_empty() {
+    if groups.is_empty() {
         empty_text = "No open windows";
-        text_w = g.text_width(empty_text, font);
+        text_w = g.text_width(empty_text, font_small);
     } else {
-        let all_need = wins.len() as i32 * bw + (wins.len() as i32 - 1).max(0) * bgap;
+        let all_need = groups.len() as i32 * bw + (groups.len() as i32 - 1).max(0) * bgap;
         let avail = max_right - x0;
         if all_need <= avail {
-            shown = wins.len();
+            shown = groups.len();
         } else {
             has_more = true;
             let mut x = x0;
-            while shown < wins.len() && x + bw + bgap + mw <= max_right {
+            while shown < groups.len() && x + bw + bgap + mw <= max_right {
                 shown += 1;
                 x += bw + bgap;
             }
         }
     }
-    let content_right = if !wins.is_empty() {
+    let content_right = if !groups.is_empty() {
         let base = x0 + shown as i32 * (bw + bgap);
         if has_more {
             base + mw
@@ -1383,11 +1446,11 @@ fn paint_bar(hwnd: HWND) {
     }
     g.fill_round(rect(dvx, mid - px(10.0), dvx + px(1.0), mid + px(10.0)), px(1.0), c_line);
 
-    if wins.is_empty() {
+    if groups.is_empty() {
         g.text(
             empty_text,
             rect(x0, top, x0 + text_w + px(4.0), bot),
-            font,
+            font_small,
             c_dim,
             DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
         );
@@ -1395,47 +1458,74 @@ fn paint_bar(hwnd: HWND) {
         let mut x = x0;
         let fg = unsafe { GetForegroundWindow() };
         for i in 0..shown {
-            let win = &wins[i];
+            let grp = &groups[i];
             let r = rect(x, mid - bh / 2, x + bw, mid - bh / 2 + bh);
-            buttons.push(Btn { rect: r, hwnd: win.hwnd });
-            let hov = hover_btn_v.get(i).copied().unwrap_or(0.0);
-            // Active level springs to 1 when the window is in front (fluid app switch).
-            let act = if fg == win.hwnd && lev(win.hwnd) < 0.01 { 1.0 } else { lev(win.hwnd) };
-            if act > 0.01 || hov > 0.01 {
-                g.fill_round(r, px(10.0), mixref(mixref(c_fill, c_hover, hov), c_active, act));
+            buttons.push(Btn {
+                rect: r,
+                hwnds: grp.iter().map(|w| w.hwnd).collect(),
+                title: grp[0].title.clone(),
+            });
+            let hov = hover_btn_v.get(i).copied().unwrap_or(0.0).clamp(0.0, 1.0);
+            // Active level springs to 1 while any window of the group is in front.
+            let mut act = 0.0f32;
+            for w in grp.iter() {
+                let l = if fg == w.hwnd && lev(w.hwnd) < 0.01 { 1.0 } else { lev(w.hwnd) };
+                if l > act {
+                    act = l;
+                }
             }
+            let act = act.clamp(0.0, 1.0);
+            if hov > 0.01 || act > 0.01 {
+                let base = mixref(c_body_top, c_hover, hov);
+                g.fill_round(r, px(11.0), mixref(base, c_active, act * 0.85));
+            }
+            // Active underline grows from the centre (spring driven).
             if act > 0.02 {
                 let bcx = (r.left + r.right) / 2;
-                let uy = r.bottom - px(5.0);
+                let uy = r.bottom - px(3.0);
                 let half = (px(8.0) as f32 * act).round() as i32;
                 if half > 0 {
                     g.fill_round(rect(bcx - half, uy, bcx + half, uy + px(3.0)), px(2.0), c_accent);
                 }
             }
-            let isz = px(20.0);
-            let iy = mid - isz / 2;
-            let ix = x + px(9.0);
-            if win.icon != 0 {
-                g.icon(win.icon, ix, iy, isz);
+            // Icon: grows 2 px while pointed at. The button shows the icon only.
+            let isz = px(22.0) + (px(2.0) as f32 * hov).round() as i32;
+            let lift = (px(1.0) as f32 * act).round() as i32 - (px(1.0) as f32 * hov).round() as i32;
+            let iy = mid - px(1.0) - isz / 2 + lift;
+            let ix = r.left + (bw - isz) / 2;
+            if grp[0].icon != 0 {
+                g.icon(grp[0].icon, ix, iy, isz);
             } else {
-                g.fill_round(rect(ix, iy, ix + isz, iy + isz), px(5.0), c_track);
+                let dol = px(8.0);
+                let dy = mid - px(1.0);
+                g.fill_round(
+                    rect(r.left + (bw - dol) / 2, dy - dol / 2, r.left + (bw + dol) / 2, dy + dol / 2),
+                    px(3.0),
+                    c_track,
+                );
             }
-            g.text(
-                &win.title,
-                rect(ix + isz + px(8.0), r.top, x + bw - px(8.0), r.bottom),
-                font,
-                mixref(c_dim, c_text, act.max(hov * 0.6)),
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
-            );
+            // Count badge when one icon stands for several windows.
+            if grp.len() > 1 && s.cfg.badges {
+                let bd = px(14.0);
+                let br = rect(r.right - bd - px(1.0), r.bottom - bd - px(6.0), r.right - px(1.0), r.bottom - px(6.0));
+                g.fill_round(br, bd / 2, c_accent);
+                g.text(
+                    &format!("{}", grp.len()),
+                    br,
+                    font_small,
+                    thm.on_accent.to_colorref(),
+                    center,
+                );
+            }
             x += bw + bgap;
         }
         if has_more {
             more_from = shown;
             let r = rect(x, mid - bh / 2, x + mw, mid - bh / 2 + bh);
             more_rect = r;
-            g.fill_round(r, px(10.0), mixref(c_surface, c_hover, hover_more_v));
-            let label = format!("+{}", wins.len() - shown);
-            g.text(&label, r, font, c_accent, center);
+            g.fill_round(r, px(11.0), mixref(c_body_top, c_hover, hover_more_v));
+            let label = format!("+{}", groups.len() - shown);
+            g.text(&label, r, font_small, c_accent, center);
         }
     }
 
@@ -1469,17 +1559,103 @@ fn paint_bar(hwnd: HWND) {
     b.clip_rect = clip_rect;
 }
 
-// Popup list of app windows that do not fit on this bar.
+/// The app groups a bar shows, in order: one group per app (or per window
+/// with the "an icon each" choice), filtered by the open-apps setting.
+fn bar_groups(s: &AppState, bi: usize) -> Vec<Vec<AppWindow>> {
+    if bi >= s.bars.len() {
+        return Vec::new();
+    }
+    let mon = s.bars[bi].monitor;
+    let is_main = bi == 0;
+    let main_mon = s.bars.first().map(|b| b.monitor).unwrap_or(mon);
+    let mode = s.cfg.open_apps;
+    let all: Vec<AppWindow> = s
+        .windows
+        .iter()
+        .filter(|w| match mode {
+            OpenApps::EveryApp => true,
+            OpenApps::OnlyOwn => w.monitor == mon,
+            OpenApps::AllOnMain => is_main && w.monitor == main_mon,
+        })
+        .cloned()
+        .collect();
+    let keys: Vec<String> = all.iter().map(|w| w.app_key.clone()).collect();
+    let separate = s.cfg.multi_window == MultiWindow::IconEach;
+    let idx = rustbar_core::appgroup::group_indices(&keys, separate);
+    idx.iter()
+        .map(|g| g.iter().map(|&i| all[i].clone()).collect())
+        .collect()
+}
+
+/// Click on an app button. One window: open it, or minimize it when it is in
+/// front. Several windows: go to the next window after the one in front.
+fn activate_group(grp: &[AppWindow]) {
+    unsafe {
+        if grp.is_empty() {
+            return;
+        }
+        if grp.len() == 1 {
+            let h = grp[0].hwnd;
+            if GetForegroundWindow() == h {
+                ShowWindowAsync(h, SW_MINIMIZE);
+            } else {
+                apps::activate(h);
+            }
+            return;
+        }
+        let fg = GetForegroundWindow();
+        let front = grp.iter().position(|w| w.hwnd == fg);
+        let next = rustbar_core::appgroup::next_window(grp.len(), front);
+        apps::activate(grp[next].hwnd);
+    }
+}
+
+/// Popup list of the windows of one app (the "show all" choice).
+fn open_group_menu(hwnd: HWND, grp: &[AppWindow]) {
+    unsafe {
+        if grp.is_empty() {
+            return;
+        }
+        let hmenu = CreatePopupMenu();
+        if hmenu == 0 {
+            return;
+        }
+        for (i, win) in grp.iter().enumerate().take(60) {
+            let t = w(&win.title);
+            AppendMenuW(hmenu, MF_STRING, i + 1, t.as_ptr());
+        }
+        let mut pt: POINT = zero();
+        GetCursorPos(&mut pt);
+        SetForegroundWindow(hwnd);
+        let cmd = TrackPopupMenu(
+            hmenu,
+            TPM_RETURNCMD | TPM_RIGHTBUTTON,
+            pt.x,
+            pt.y,
+            0,
+            hwnd,
+            std::ptr::null(),
+        );
+        PostMessageW(hwnd, WM_NULL, 0, 0);
+        DestroyMenu(hmenu);
+        if cmd > 0 {
+            if let Some(win) = grp.get(cmd as usize - 1) {
+                apps::activate(win.hwnd);
+            }
+        }
+    }
+}
+
+// Popup list of the app groups that do not fit on this bar.
 fn open_more(hwnd: HWND, bi: usize) {
     unsafe {
         let s = state();
         if bi >= s.bars.len() {
             return;
         }
-        let mon = s.bars[bi].monitor;
         let from = s.bars[bi].more_from;
-        let wins: Vec<AppWindow> = s.windows.iter().filter(|w| w.monitor == mon).cloned().collect();
-        if from >= wins.len() {
+        let groups = bar_groups(s, bi);
+        if from >= groups.len() {
             return;
         }
         let hmenu = CreatePopupMenu();
@@ -1487,11 +1663,16 @@ fn open_more(hwnd: HWND, bi: usize) {
             return;
         }
         let mut n: usize = 0;
-        for win in wins.iter().skip(from) {
+        for grp in groups.iter().skip(from) {
             if n >= 60 {
                 break;
             }
-            let t = w(&win.title);
+            let label = if grp.len() > 1 {
+                format!("{} (+{})", grp[0].title, grp.len() - 1)
+            } else {
+                grp[0].title.clone()
+            };
+            let t = w(&label);
             AppendMenuW(hmenu, MF_STRING, n + 1, t.as_ptr());
             n += 1;
         }
@@ -1511,8 +1692,8 @@ fn open_more(hwnd: HWND, bi: usize) {
         DestroyMenu(hmenu);
         if cmd > 0 {
             let idx = from + (cmd as usize - 1);
-            if let Some(win) = wins.get(idx) {
-                apps::activate(win.hwnd);
+            if let Some(grp) = groups.get(idx) {
+                activate_group(grp);
             }
         }
     }
@@ -1593,11 +1774,35 @@ unsafe extern "system" fn bar_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
             } else if hit_desktop {
                 apps::toggle_desktop(&s.windows);
                 invalidate_all();
-            } else if let Some(h) = btn {
-                if GetForegroundWindow() == h {
-                    ShowWindowAsync(h, SW_MINIMIZE);
+            } else if let Some(idx) = btn {
+                let hwnds: Vec<HWND> = state().bars[bi]
+                    .buttons
+                    .get(idx)
+                    .map(|q| q.hwnds.clone())
+                    .unwrap_or_default();
+                let wins: Vec<AppWindow> = hwnds
+                    .iter()
+                    .filter_map(|h| state().windows.iter().find(|w| w.hwnd == *h).cloned())
+                    .collect();
+                if wins.len() > 1 && state().cfg.multi_window == MultiWindow::ShowAll {
+                    open_group_menu(hwnd, &wins);
                 } else {
-                    apps::activate(h);
+                    activate_group(&wins);
+                }
+            }
+            0
+        }
+        WM_MBUTTONDOWN => {
+            let (x, y) = mouse_pos(lp);
+            let s = state();
+            if s.cfg.middle_close {
+                if let Some(bi) = bar_index(hwnd) {
+                    if let Some(idx) = s.bars[bi].button_at(x, y) {
+                        let hwnds = s.bars[bi].buttons[idx].hwnds.clone();
+                        for h in hwnds {
+                            PostMessageW(h, WM_CLOSE, 0, 0);
+                        }
+                    }
                 }
             }
             0
@@ -1609,15 +1814,38 @@ unsafe extern "system" fn bar_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                 None => return 0,
             };
             let target = state().bars[bi].button_at(x, y);
-            if let Some(win_hwnd) = target {
+            if let Some(idx) = target {
+                let hwnds: Vec<HWND> = state().bars[bi]
+                    .buttons
+                    .get(idx)
+                    .map(|q| q.hwnds.clone())
+                    .unwrap_or_default();
+                let wins: Vec<AppWindow> = state()
+                    .windows
+                    .iter()
+                    .filter(|w| hwnds.contains(&w.hwnd))
+                    .cloned()
+                    .collect();
                 let hmenu = CreatePopupMenu();
-                if hmenu != 0 {
-                    let a = w("Bring to front");
-                    let b = w("Minimize");
-                    let c = w("Close window");
-                    AppendMenuW(hmenu, MF_STRING, 1, a.as_ptr());
-                    AppendMenuW(hmenu, MF_STRING, 2, b.as_ptr());
-                    AppendMenuW(hmenu, MF_STRING, 3, c.as_ptr());
+                if hmenu != 0 && !wins.is_empty() {
+                    if wins.len() == 1 {
+                        let a = w("Bring to front");
+                        let b = w("Minimize");
+                        let c = w("Close window");
+                        AppendMenuW(hmenu, MF_STRING, 1, a.as_ptr());
+                        AppendMenuW(hmenu, MF_STRING, 2, b.as_ptr());
+                        AppendMenuW(hmenu, MF_STRING, 3, c.as_ptr());
+                    } else {
+                        for (i, win) in wins.iter().enumerate().take(30) {
+                            let t = w(&win.title);
+                            AppendMenuW(hmenu, MF_STRING, i + 1, t.as_ptr());
+                        }
+                        AppendMenuW(hmenu, MF_SEPARATOR, 0, std::ptr::null());
+                        let m = w("Minimize all windows");
+                        let c = w("Close all windows");
+                        AppendMenuW(hmenu, MF_STRING, 100, m.as_ptr());
+                        AppendMenuW(hmenu, MF_STRING, 101, c.as_ptr());
+                    }
                     let mut pt: POINT = zero();
                     GetCursorPos(&mut pt);
                     SetForegroundWindow(hwnd);
@@ -1632,15 +1860,36 @@ unsafe extern "system" fn bar_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                     );
                     PostMessageW(hwnd, WM_NULL, 0, 0);
                     DestroyMenu(hmenu);
-                    match cmd {
-                        1 => apps::activate(win_hwnd),
-                        2 => {
-                            ShowWindowAsync(win_hwnd, SW_MINIMIZE);
+                    if wins.len() == 1 {
+                        match cmd {
+                            1 => apps::activate(wins[0].hwnd),
+                            2 => {
+                                ShowWindowAsync(wins[0].hwnd, SW_MINIMIZE);
+                            }
+                            3 => {
+                                PostMessageW(wins[0].hwnd, WM_CLOSE, 0, 0);
+                            }
+                            _ => {}
                         }
-                        3 => {
-                            PostMessageW(win_hwnd, WM_CLOSE, 0, 0);
+                    } else {
+                        match cmd {
+                            1..=99 => {
+                                if let Some(win) = wins.get(cmd as usize - 1) {
+                                    apps::activate(win.hwnd);
+                                }
+                            }
+                            100 => {
+                                for win in wins.iter() {
+                                    ShowWindowAsync(win.hwnd, SW_MINIMIZE);
+                                }
+                            }
+                            101 => {
+                                for win in wins.iter() {
+                                    PostMessageW(win.hwnd, WM_CLOSE, 0, 0);
+                                }
+                            }
+                            _ => {}
                         }
-                        _ => {}
                     }
                 }
             } else {
@@ -1707,12 +1956,12 @@ unsafe extern "system" fn bar_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                 } else {
                     0
                 };
-                (
-                    b.button_at(x, y).unwrap_or(0),
-                    inside(&b.more_rect, x, y),
-                    tray,
-                    hid,
-                )
+                let target = b
+                    .button_at(x, y)
+                    .and_then(|i| b.buttons.get(i))
+                    .and_then(|q| q.hwnds.first().copied())
+                    .unwrap_or(0);
+                (target, inside(&b.more_rect, x, y), tray, hid)
             };
             let changed = {
                 let b = &mut s.bars[bi];
@@ -1730,6 +1979,69 @@ unsafe extern "system" fn bar_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM)
                 sync_targets(s);
                 kick_anim(s);
                 InvalidateRect(hwnd, std::ptr::null(), 0);
+            }
+            0
+        }
+        WM_MOUSEWHEEL => {
+            let s = state();
+            let delta = ((wp >> 16) & 0xFFFF) as u16 as i16;
+            if delta == 0 {
+                return 0;
+            }
+            let step = if delta > 0 { 1 } else { -1 };
+            match s.cfg.scroll_over {
+                ScrollOver::Windows => {
+                    // The app icon under the pointer: go to its next or previous window.
+                    let mut target: Option<Vec<HWND>> = None;
+                    for b in s.bars.iter() {
+                        if b.hover != 0 {
+                            if let Some(q) = b
+                                .buttons
+                                .iter()
+                                .find(|q| q.hwnds.first().copied() == Some(b.hover))
+                            {
+                                target = Some(q.hwnds.clone());
+                            }
+                        }
+                    }
+                    if let Some(hs) = target {
+                        let wins: Vec<AppWindow> = s
+                            .windows
+                            .iter()
+                            .filter(|w| hs.contains(&w.hwnd))
+                            .cloned()
+                            .collect();
+                        if wins.len() > 1 {
+                            let fg = GetForegroundWindow();
+                            let front = wins.iter().position(|w| w.hwnd == fg);
+                            let n = wins.len() as i32;
+                            let idx = match front {
+                                Some(i) => (((i as i32 + step) % n + n) % n) as usize,
+                                None => {
+                                    if step > 0 {
+                                        0
+                                    } else {
+                                        wins.len() - 1
+                                    }
+                                }
+                            };
+                            apps::activate(wins[idx].hwnd);
+                        } else if let Some(win) = wins.first() {
+                            apps::activate(win.hwnd);
+                        }
+                    }
+                }
+                ScrollOver::Volume => {
+                    let cur = s.volume as i32;
+                    let v = (cur + step * 2).clamp(0, 100) as u32;
+                    audio::set_volume(v);
+                    s.volume = v;
+                    if v > 0 {
+                        s.muted = false;
+                    }
+                    invalidate_all();
+                }
+                ScrollOver::Off => {}
             }
             0
         }

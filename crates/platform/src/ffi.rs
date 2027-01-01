@@ -206,6 +206,8 @@ pub const WM_KEYDOWN: u32 = 0x0100;
 pub const WM_CHAR: u32 = 0x0102;
 pub const WM_TIMER: u32 = 0x0113;
 pub const WM_MOUSEMOVE: u32 = 0x0200;
+pub const WM_MBUTTONDOWN: u32 = 0x0207;
+pub const WM_MOUSEWHEEL: u32 = 0x020A;
 pub const WM_LBUTTONDOWN: u32 = 0x0201;
 pub const WM_RBUTTONUP: u32 = 0x0205;
 pub const WM_GETICON: u32 = 0x007F;
@@ -262,6 +264,7 @@ pub const ABE_BOTTOM: u32 = 3;
 pub const ABN_POSCHANGED: u32 = 1;
 
 pub const MF_STRING: u32 = 0x0000;
+pub const MF_SEPARATOR: u32 = 0x0800;
 pub const TPM_RETURNCMD: u32 = 0x0100;
 pub const TPM_RIGHTBUTTON: u32 = 0x0002;
 
@@ -317,6 +320,7 @@ pub const MOD_ALT: u32 = 0x0001;
 pub const MOD_CONTROL: u32 = 0x0002;
 pub const MOD_NOREPEAT: u32 = 0x4000;
 pub const VK_MEDIA_NEXT_TRACK: u32 = 0xB0;
+pub const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
 pub const VK_MEDIA_PREV_TRACK: u32 = 0xB1;
 pub const VK_MEDIA_PLAY_PAUSE: u32 = 0xB3;
 
@@ -337,6 +341,12 @@ extern "system" {
         lpProcessInformation: *mut PROCESS_INFORMATION,
     ) -> BOOL;
     pub fn OpenProcess(dwDesiredAccess: u32, bInheritHandle: BOOL, dwProcessId: u32) -> HANDLE;
+    pub fn QueryFullProcessImageNameW(
+        hProcess: HANDLE,
+        dwFlags: u32,
+        lpExeName: *mut u16,
+        lpdwSize: *mut u32,
+    ) -> BOOL;
     pub fn WaitForSingleObject(hHandle: HANDLE, dwMilliseconds: u32) -> u32;
     pub fn CloseHandle(hObject: HANDLE) -> BOOL;
     pub fn GetCurrentProcessId() -> u32;

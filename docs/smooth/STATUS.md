@@ -23,6 +23,34 @@ type-checked only, unless marked "not started".
 | 9 Website | not started (plain `docs/` stays; new site copy pending) | — | — |
 | 10 Polish, release | docs updated (`README`, `TESTING.md`, this file); release not done | — | — |
 
+## v0.5 additions (2027-01-01)
+
+- **Icon-only app island + grouping** (`crates/core/src/appgroup.rs`, `crates/platform/src/apps.rs`):
+  each window gets an `app_key` (full .exe path, lower case; hosted/store apps by class).
+  One 40 px icon per app, count badge, click = next window of the app (or minimize when it
+  is the only window), right-click = window list + Minimize all / Close all. App order is
+  first-seen (z-order).
+- **Live pill fix**: the left island now stops at `pill.left - gap`, the pill rect is found
+  before the right islands, and the stats island hides when it would touch the pill. The
+  pill could be covered by the app island when many windows were open; that is gone.
+- **Pill shows the app name** while an icon is hovered (`shownames`).
+- **Glass repaint**: rounded islands use a clipped top-to-bottom gradient
+  (`Gfx::fill_round_grad`), a 1 px rim, one light top line; no hard sheen band. New settings
+  `backdrop=live|wallpaper|solid` (window alpha 204/228/255), `tint`, `shadows`, `corners`,
+  `border=off|normal|clearer`, `bargap=0..20`.
+- **Settings window v2**: 14 pages (General, Appearance, Bar, Islands, Apps and windows, Home
+  panel, Quick settings, Start and search, Notifications, Shortcuts, AI limits, Weather and
+  accounts, Privacy, About), mouse-wheel scrolling, six sliders, all new keys wired where
+  noted; `keep_space=0` floats the bar over the work area; `start_windows=1` writes the HKCU
+  Run key; `middle_close=1` closes all windows of the app; `multiwin=next|all|each`;
+  `openapps=every|main|own`; `scrollover=off|windows|volume`; `badges`; `panelgrow`.
+- Stored only for a later build (named on the row): `savepower`, `albumcolor`, `recent`,
+  `recyclebin`, `appmenu`, `previews`, Install to Start. Quick-settings tiles, notification
+  reader, AI limits and weather pages are info rows: those features are not built and would
+  need network for AI/weather, which Rust Bar does not use.
+- Not checked on Windows: all shell code is type-checked only (178 pure tests pass,
+  `cargo check --workspace --target x86_64-pc-windows-gnu` passes with no warnings).
+
 ## v0.4 additions (2026-12-31)
 
 - **Motion**: bar values are springs (`rustbar-motion`). A 15 ms timer runs only while
@@ -51,6 +79,7 @@ type-checked only, unless marked "not started".
 ## Tests
 
 `cargo test -p rustbar-motion -p rustbar-shapes -p rustbar-core -p rustbar-compose`
-→ motion 6, shapes 16, core 141, compose 7: **170 pass**, 0 fail, no warnings.
+→ motion 6, shapes 16, core 148 (incl. 4 group tests, 3 settings tests), compose 7, doctest 1:
+**178 pass**, 0 fail, no warnings.
 
 `cargo check --workspace --target x86_64-pc-windows-gnu` → passes, no warnings.

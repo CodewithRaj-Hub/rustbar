@@ -3,6 +3,7 @@
 
 pub mod agenda;
 pub mod ai;
+pub mod appgroup;
 pub mod clipstore;
 pub mod clock;
 pub mod config;

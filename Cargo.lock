@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "rustbar"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "rustbar-compose",
  "rustbar-core",
@@ -44,7 +44,7 @@ version = "0.3.0"
 
 [[package]]
 name = "rustbar-shell"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "rustbar-compose",
  "rustbar-core",

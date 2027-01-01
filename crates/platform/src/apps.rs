@@ -1,5 +1,6 @@
 use crate::ffi::*;
 use crate::util::*;
+use std::collections::HashMap;
 
 #[derive(Clone)]
 pub struct AppWindow {
@@ -7,6 +8,28 @@ pub struct AppWindow {
     pub title: String,
     pub icon: HICON,
     pub monitor: HMONITOR,
+    /// Identity of the app (the path of its .exe, in lower case). Windows of
+    /// the same app share this key, so the bar can group them under one icon.
+    pub app_key: String,
+}
+
+// Full path of the .exe behind a process. Empty when Windows says no.
+fn exe_path(pid: u32) -> String {
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h == 0 {
+            return String::new();
+        }
+        let mut buf = [0u16; 520];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut len);
+        CloseHandle(h);
+        if ok != 0 && len > 0 {
+            String::from_utf16_lossy(&buf[..len as usize]).to_lowercase()
+        } else {
+            String::new()
+        }
+    }
 }
 
 pub struct Launcher {
@@ -19,6 +42,8 @@ pub struct Launcher {
 struct EnumCtx {
     list: Vec<AppWindow>,
     my_pid: u32,
+    // Process id -> app key, so each process is asked once per scan.
+    keys: HashMap<u32, String>,
 }
 
 const SKIP_CLASSES: [&str; 8] = [
@@ -91,12 +116,39 @@ unsafe extern "system" fn enum_cb(hwnd: HWND, lp: LPARAM) -> BOOL {
         icon = GetClassLongPtrW(hwnd, GCLP_HICONSM);
     }
     let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-    ctx.list.push(AppWindow { hwnd, title, icon, monitor });
+    let mut app_key = match ctx.keys.get(&pid) {
+        Some(k) => k.clone(),
+        None => {
+            let mut k = exe_path(pid);
+            // Hosted apps (Store apps) all run under one host process: keep
+            // them apart by their window class instead.
+            if k.ends_with("applicationframehost.exe") || k.is_empty() {
+                let mut c2 = [0u16; 128];
+                let n2 = GetClassNameW(hwnd, c2.as_mut_ptr(), c2.len() as i32);
+                let cls2 = if n2 > 0 {
+                    String::from_utf16_lossy(&c2[..n2 as usize])
+                } else {
+                    String::new()
+                };
+                k = if k.is_empty() {
+                    format!("window-{:x}", hwnd)
+                } else {
+                    format!("host-{}", cls2.to_lowercase())
+                };
+            }
+            ctx.keys.insert(pid, k.clone());
+            k
+        }
+    };
+    if app_key.is_empty() {
+        app_key = format!("window-{:x}", hwnd);
+    }
+    ctx.list.push(AppWindow { hwnd, title, icon, monitor, app_key });
     1
 }
 
 pub fn list_windows(my_pid: u32) -> Vec<AppWindow> {
-    let mut ctx = EnumCtx { list: Vec::new(), my_pid };
+    let mut ctx = EnumCtx { list: Vec::new(), my_pid, keys: HashMap::new() };
     unsafe {
         EnumWindows(enum_cb, &mut ctx as *mut EnumCtx as LPARAM);
     }

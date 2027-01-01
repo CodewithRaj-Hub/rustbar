@@ -73,7 +73,7 @@ No `winhttp`, `wininet`, `ws2_32`, `urlmon`, `dnsapi`.
 
 ## What was checked so far (2026-12-31, see `docs/smooth/STATUS.md` for each phase)
 
-- Linux: pure crate tests pass. Counts: motion 6, shapes 16, core 141, compose 7 (170 tests).
+- Linux: pure crate tests pass. Counts: motion 6, shapes 16, core 148, compose 7, doctest 1 (178 tests).
 - Linux: `cargo check --workspace --target x86_64-pc-windows-gnu` passes with no warnings.
 - NOT checked: the exe was not linked or run (no Windows, no linker here). `--render` output has not been seen yet. No Windows UI change of Phase 2, 3 or the v0.4 settings/motion work has been seen.
 - v0.4: the preview pictures were not re-taken (the preview host asked for sign-in), so `preview/bar.png` and `preview/home.png` still show the older look; `preview/bar.html` has the new live pill and settings mock.

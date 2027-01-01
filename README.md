@@ -21,11 +21,32 @@ Each release has `rustbar.exe` as an attached file.
 - No update check, no telemetry, no account, no cloud services.
 - Settings, clipboard history and log stay in `%LOCALAPPDATA%\Rust Bar`.
 
-## Features (0.4.0 work in progress)
+## Features (0.5.0 work in progress)
 
-Version 0.4.0 adds spring motion and a settings window on top of the rebuild toward
+Version 0.5.0 makes the bar cleaner and the settings wider, on top of the rebuild toward
 `docs/smooth/DESIGN.md` and `docs/smooth/PLAN.md`. Name, no-network rule and data folder stay the
 same: Rust Bar, no network code, `%LOCALAPPDATA%\Rust Bar`.
+
+New in 0.5.0:
+
+- **Icon-only app island**: each app shows only its icon (40 px). Windows of the same app
+  share one icon, with a small count badge. Click goes to the next window of the app;
+  right-click lists all its windows and has Minimize all / Close all.
+- **Live pill always visible**: the app island now stops before the centre pill, so many
+  open apps no longer cover the greeting. The stats island also steps aside when the pill
+  is wide.
+- **App name on the pill**: while you point at an app icon, the pill shows that app name.
+- **Cleaner glass**: smooth top-to-bottom gradient on rounded islands, one light rim line,
+  soft hover highlight, icon lift, and settings for tint, shadows, round corners and border.
+- **More settings, 14 pages**: General, Appearance, Bar, Islands, Apps and windows, Home panel,
+  Quick settings, Start and search, Notifications, Shortcuts, AI limits, Weather and accounts,
+  Privacy, About. Long pages scroll with the mouse wheel. New worked options: background
+  (Live/Wallpaper/Solid), tint, shadows, round corners, border, distance from the edge,
+  keep space for the bar, open apps per screen, several windows of an app (Next one / Show all /
+  An icon each), mouse wheel over an app (Off / Its windows / Volume), middle-click to close an
+  app, show names while pointing, badges, grow home panel from the pill, start with Windows.
+  Options that are saved for a later build say so on their row.
+- **Bar options wired** (0.4.0 list follows).
 
 New in 0.4.0:
 

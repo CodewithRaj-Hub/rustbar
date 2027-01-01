@@ -135,7 +135,7 @@ pub fn toggle_home() {
             }
         };
         s.home_anim = None;
-        if s.cfg.motion != MotionChoice::Off {
+        if s.cfg.motion != MotionChoice::Off && s.cfg.panel_grow {
             let (k, c) = match s.cfg.motion {
                 MotionChoice::Calm => (CALM.0, CALM.1),
                 _ => (QUICK.0, QUICK.1),

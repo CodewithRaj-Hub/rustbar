@@ -145,6 +145,93 @@ impl AccentChoice {
     }
 }
 
+macro_rules! choice {
+    ($name:ident { $($variant:ident => $text:literal),+ $(,)? }) => {
+        impl $name {
+            pub fn name(self) -> &'static str {
+                match self {
+                    $($name::$variant => $text),+
+                }
+            }
+            pub fn from_name(s: &str) -> Option<$name> {
+                match s.trim().to_ascii_lowercase().as_str() {
+                    $($text => Some($name::$variant)),+,
+                    _ => None,
+                }
+            }
+        }
+    };
+}
+
+/// What sits behind the glass: live blur, wallpaper, or a solid colour.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BackdropChoice {
+    Live,
+    Wallpaper,
+    Solid,
+}
+choice!(BackdropChoice { Live => "live", Wallpaper => "wallpaper", Solid => "solid" });
+
+/// Glass island border: none, normal, or clearer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BorderChoice {
+    Off,
+    Normal,
+    Clearer,
+}
+choice!(BorderChoice { Off => "off", Normal => "normal", Clearer => "clearer" });
+
+/// What one app button does when the app has several windows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MultiWindow {
+    /// One icon per app. A click goes to the next window.
+    NextOne,
+    /// One icon per app. A click lists all windows.
+    ShowAll,
+    /// One icon for each window.
+    IconEach,
+}
+choice!(MultiWindow { NextOne => "next", ShowAll => "all", IconEach => "each" });
+
+/// What the mouse wheel over an app button does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScrollOver {
+    Off,
+    Windows,
+    Volume,
+}
+choice!(ScrollOver { Off => "off", Windows => "windows", Volume => "volume" });
+
+/// Which open apps show on a bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OpenApps {
+    /// Every open app on every bar.
+    EveryApp,
+    /// All apps on the main screen only.
+    AllOnMain,
+    /// Only the apps that sit on that screen.
+    OnlyOwn,
+}
+choice!(OpenApps { EveryApp => "every", AllOnMain => "main", OnlyOwn => "own" });
+
+/// Power saving for the glass backdrop.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SavePower {
+    LikeWindows,
+    Always,
+    Never,
+}
+choice!(SavePower { LikeWindows => "likewindows", Always => "always", Never => "never" });
+
+/// When to show previews of app windows on hover.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PreviewChoice {
+    Always,
+    Several,
+    Off,
+}
+choice!(PreviewChoice { Always => "always", Several => "several", Off => "off" });
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
     pub clock24: bool,
@@ -178,6 +265,49 @@ pub struct Settings {
     pub stats: bool,
     /// Show the tray island (media keys, volume, clipboard).
     pub tray: bool,
+    // --- v0.5: glass, bar and app options from the Smooth settings pages ---
+    /// What sits behind the glass.
+    pub backdrop: BackdropChoice,
+    /// Glass tint in percent (0..=100): how strongly the accent colours the glass.
+    pub tint: u8,
+    /// Rim strength in percent (0..=100).
+    pub shadows: u8,
+    /// Corner roundness in percent (0..=100).
+    pub corners: u8,
+    /// Island border style.
+    pub border: BorderChoice,
+    /// Power saving choice (stored for the settings page).
+    pub save_power: SavePower,
+    /// Use the album cover colour for the accent (stored for now).
+    pub album_color: bool,
+    /// Gap between the bar and the screen edge, in pixels (0..=20).
+    pub bar_gap: u8,
+    /// Keep screen space for the bar.
+    pub keep_space: bool,
+    /// Start with Windows (stored for the settings page).
+    pub start_windows: bool,
+    /// Which open apps show on a bar.
+    pub open_apps: OpenApps,
+    /// How several windows of one app show.
+    pub multi_window: MultiWindow,
+    /// Mouse wheel over an app button.
+    pub scroll_over: ScrollOver,
+    /// Recently used apps on the bar (0..=10; stored for now).
+    pub recently_used: u8,
+    /// Middle click on an app closes all its windows.
+    pub middle_close: bool,
+    /// Show the Recycle Bin behind the apps (stored for now).
+    pub recycle_bin: bool,
+    /// Show the app name on the pill while pointing at an app icon.
+    pub show_names: bool,
+    /// Extra items in the app menu (stored for now).
+    pub app_menu: bool,
+    /// Show a count badge on grouped app icons.
+    pub badges: bool,
+    /// Window previews on hover (stored for now).
+    pub previews: PreviewChoice,
+    /// Grow the home panel from the pill.
+    pub panel_grow: bool,
 }
 
 /// Smallest and largest bar size in percent.
@@ -204,6 +334,27 @@ impl Default for Settings {
             greeting: true,
             stats: true,
             tray: true,
+            backdrop: BackdropChoice::Live,
+            tint: 50,
+            shadows: 100,
+            corners: 100,
+            border: BorderChoice::Normal,
+            save_power: SavePower::LikeWindows,
+            album_color: false,
+            bar_gap: 8,
+            keep_space: true,
+            start_windows: false,
+            open_apps: OpenApps::EveryApp,
+            multi_window: MultiWindow::NextOne,
+            scroll_over: ScrollOver::Off,
+            recently_used: 0,
+            middle_close: false,
+            recycle_bin: false,
+            show_names: true,
+            app_menu: true,
+            badges: true,
+            previews: PreviewChoice::Always,
+            panel_grow: true,
         }
     }
 }
@@ -294,6 +445,55 @@ pub fn parse(text: &str) -> Settings {
             "greeting" if on || off => s.greeting = on,
             "stats" if on || off => s.stats = on,
             "tray" if on || off => s.tray = on,
+            "tint" => s.tint = clamp_u8(&v, 0, 100, 50),
+            "shadows" => s.shadows = clamp_u8(&v, 0, 100, 100),
+            "corners" => s.corners = clamp_u8(&v, 0, 100, 100),
+            "bargap" => s.bar_gap = clamp_u8(&v, 0, 20, 8),
+            "recent" => s.recently_used = clamp_u8(&v, 0, 10, 0),
+            "backdrop" => {
+                if let Some(x) = BackdropChoice::from_name(&v) {
+                    s.backdrop = x;
+                }
+            }
+            "border" => {
+                if let Some(x) = BorderChoice::from_name(&v) {
+                    s.border = x;
+                }
+            }
+            "savepower" => {
+                if let Some(x) = SavePower::from_name(&v) {
+                    s.save_power = x;
+                }
+            }
+            "openapps" => {
+                if let Some(x) = OpenApps::from_name(&v) {
+                    s.open_apps = x;
+                }
+            }
+            "multiwin" => {
+                if let Some(x) = MultiWindow::from_name(&v) {
+                    s.multi_window = x;
+                }
+            }
+            "scrollover" => {
+                if let Some(x) = ScrollOver::from_name(&v) {
+                    s.scroll_over = x;
+                }
+            }
+            "previews" => {
+                if let Some(x) = PreviewChoice::from_name(&v) {
+                    s.previews = x;
+                }
+            }
+            "albumcolor" if on || off => s.album_color = on,
+            "keepspace" if on || off => s.keep_space = on,
+            "startwindows" if on || off => s.start_windows = on,
+            "middleclose" if on || off => s.middle_close = on,
+            "recyclebin" if on || off => s.recycle_bin = on,
+            "shownames" if on || off => s.show_names = on,
+            "appmenu" if on || off => s.app_menu = on,
+            "badges" if on || off => s.badges = on,
+            "panelgrow" if on || off => s.panel_grow = on,
             "seconds" if on || off => s.seconds = on,
             "clips" if on || off => s.clips = on,
             "strip" if on || off => s.strip = on,
@@ -342,7 +542,7 @@ pub fn render(s: &Settings) -> String {
         ThemeChoice::Light => "light",
     };
     format!(
-        "# Rust Bar settings\nclock24={}\nseconds={}\nclips={}\nedge={}\nhide={}\nstrip={}\ntheme={}\naccent={}\nclock={}\nfirstday={}\nmotion={}\nname={}\nlanguage={}\nsize={}\ngreeting={}\nstats={}\ntray={}\n",
+        "# Rust Bar settings\nclock24={}\nseconds={}\nclips={}\nedge={}\nhide={}\nstrip={}\ntheme={}\naccent={}\nclock={}\nfirstday={}\nmotion={}\nname={}\nlanguage={}\nsize={}\ngreeting={}\nstats={}\ntray={}\nbackdrop={}\ntint={}\nshadows={}\ncorners={}\nborder={}\nsavepower={}\nalbumcolor={}\nbargap={}\nkeepspace={}\nstartwindows={}\nopenapps={}\nmultiwin={}\nscrollover={}\nrecent={}\nmiddleclose={}\nrecyclebin={}\nshownames={}\nappmenu={}\nbadges={}\npreviews={}\npanelgrow={}\n",
         Settings::bit(s.use_24h()),
         Settings::bit(s.seconds),
         Settings::bit(s.clips),
@@ -360,7 +560,36 @@ pub fn render(s: &Settings) -> String {
         Settings::bit(s.greeting),
         Settings::bit(s.stats),
         Settings::bit(s.tray),
+        s.backdrop.name(),
+        s.tint,
+        s.shadows,
+        s.corners,
+        s.border.name(),
+        s.save_power.name(),
+        Settings::bit(s.album_color),
+        s.bar_gap,
+        Settings::bit(s.keep_space),
+        Settings::bit(s.start_windows),
+        s.open_apps.name(),
+        s.multi_window.name(),
+        s.scroll_over.name(),
+        s.recently_used,
+        Settings::bit(s.middle_close),
+        Settings::bit(s.recycle_bin),
+        Settings::bit(s.show_names),
+        Settings::bit(s.app_menu),
+        Settings::bit(s.badges),
+        s.previews.name(),
+        Settings::bit(s.panel_grow),
     )
+}
+
+/// Read an integer setting inside `lo..=hi`; a bad value gives `dflt`.
+fn clamp_u8(raw: &str, lo: u8, hi: u8, dflt: u8) -> u8 {
+    match raw.trim().parse::<i32>() {
+        Ok(n) => n.clamp(lo as i32, hi as i32) as u8,
+        Err(_) => dflt,
+    }
 }
 
 /// The settings file in a data folder, the backup name and the temp name.
@@ -464,6 +693,51 @@ mod tests {
     }
 
     #[test]
+    fn v05_glass_and_app_keys_parse_with_clamps() {
+        let s = parse(
+            "backdrop=wallpaper\ntint=999\nshadows=0\ncorners=55\nborder=clearer\nsavepower=always\nalbumcolor=1\nbargap=99\nkeepspace=0\nstartwindows=1\nopenapps=own\nmultiwin=all\nscrollover=volume\nrecent=77\nmiddleclose=1\nrecyclebin=1\nshownames=0\nappmenu=0\nbadges=0\npreviews=several\npanelgrow=0\n",
+        );
+        assert_eq!(s.backdrop, BackdropChoice::Wallpaper);
+        assert_eq!(s.tint, 100, "tint is clamped");
+        assert_eq!(s.shadows, 0);
+        assert_eq!(s.corners, 55);
+        assert_eq!(s.border, BorderChoice::Clearer);
+        assert_eq!(s.save_power, SavePower::Always);
+        assert!(s.album_color);
+        assert_eq!(s.bar_gap, 20, "bar gap is clamped");
+        assert!(!s.keep_space && s.start_windows);
+        assert_eq!(s.open_apps, OpenApps::OnlyOwn);
+        assert_eq!(s.multi_window, MultiWindow::ShowAll);
+        assert_eq!(s.scroll_over, ScrollOver::Volume);
+        assert_eq!(s.recently_used, 10);
+        assert!(s.middle_close && s.recycle_bin);
+        assert!(!s.show_names && !s.app_menu && !s.badges);
+        assert_eq!(s.previews, PreviewChoice::Several);
+        assert!(!s.panel_grow);
+        assert_eq!(parse(&render(&s)), s);
+    }
+
+    #[test]
+    fn v05_bad_values_keep_defaults_and_names_are_stable() {
+        let d = Settings::default();
+        let s = parse("backdrop=glass\ntint=abc\nbargap=-5\nborder=thick\nmultiwin=two\npreviews=nope\n");
+        assert_eq!((s.backdrop, s.tint, s.border, s.multi_window, s.previews), (d.backdrop, d.tint, d.border, d.multi_window, d.previews));
+        assert_eq!(s.bar_gap, 0, "a number below the range is clamped, not reset");
+        for n in ["live", "wallpaper", "solid"] {
+            assert_eq!(BackdropChoice::from_name(n).unwrap().name(), n);
+        }
+        for n in ["off", "normal", "clearer"] {
+            assert_eq!(BorderChoice::from_name(n).unwrap().name(), n);
+        }
+        for n in ["next", "all", "each"] {
+            assert_eq!(MultiWindow::from_name(n).unwrap().name(), n);
+        }
+        for n in ["every", "main", "own"] {
+            assert_eq!(OpenApps::from_name(n).unwrap().name(), n);
+        }
+    }
+
+    #[test]
     fn accent_names_are_stable() {
         for n in AccentChoice::NAMES {
             let a = AccentChoice::from_name(n).unwrap();
@@ -494,6 +768,27 @@ mod tests {
             greeting: false,
             stats: false,
             tray: true,
+            backdrop: BackdropChoice::Solid,
+            tint: 80,
+            shadows: 40,
+            corners: 60,
+            border: BorderChoice::Clearer,
+            save_power: SavePower::Never,
+            album_color: true,
+            bar_gap: 14,
+            keep_space: false,
+            start_windows: true,
+            open_apps: OpenApps::OnlyOwn,
+            multi_window: MultiWindow::ShowAll,
+            scroll_over: ScrollOver::Volume,
+            recently_used: 4,
+            middle_close: true,
+            recycle_bin: true,
+            show_names: false,
+            app_menu: false,
+            badges: false,
+            previews: PreviewChoice::Off,
+            panel_grow: false,
         };
         save_to_dir(&dir, &s).unwrap();
         assert_eq!(load_from_dir(&dir), s);
@@ -533,6 +828,16 @@ mod tests {
         assert_eq!(named.user_name("raj"), "Alex");
         assert_eq!(clean_name("a\nb\tc"), "abc");
         assert_eq!(clean_name(&"x".repeat(50)).chars().count(), 24);
+    }
+
+    #[test]
+    fn keep_space_defaults_on_and_bar_gap_defaults_to_eight() {
+        let d = Settings::default();
+        assert!(d.keep_space && d.keep_space && d.panel_grow);
+        assert_eq!(d.bar_gap, 8);
+        assert_eq!(d.multi_window, MultiWindow::NextOne, "one icon per app by default");
+        assert_eq!(d.open_apps, OpenApps::EveryApp);
+        assert!(d.badges && d.show_names);
     }
 
     #[test]

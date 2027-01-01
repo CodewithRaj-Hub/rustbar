@@ -9,6 +9,7 @@ extern "system" {
     fn CreateRoundRectRgn(x1: i32, y1: i32, x2: i32, y2: i32, w: i32, h: i32) -> isize;
     fn CombineRgn(dst: isize, src1: isize, src2: isize, mode: i32) -> i32;
     fn FillRgn(hdc: HDC, hrgn: isize, hbr: HBRUSH) -> BOOL;
+    fn SelectClipRgn(hdc: HDC, hrgn: isize) -> i32;
 }
 
 #[link(name = "user32")]
@@ -174,6 +175,24 @@ impl Gfx {
             let br = CreateSolidBrush(color);
             FillRgn(self.dc, hr, br);
             DeleteObject(br);
+            DeleteObject(hr);
+        }
+    }
+
+    // Rounded shape filled with a smooth vertical gradient. The gradient is
+    // clipped to the rounded shape, so the corners stay round and clean.
+    pub fn fill_round_grad(&self, r: RECT, radius: i32, top: u32, bot: u32) {
+        if r.right <= r.left || r.bottom <= r.top {
+            return;
+        }
+        unsafe {
+            let hr = CreateRoundRectRgn(r.left, r.top, r.right + 1, r.bottom + 1, radius * 2, radius * 2);
+            if hr == 0 {
+                return;
+            }
+            SelectClipRgn(self.dc, hr);
+            self.vgrad(r, top, bot);
+            SelectClipRgn(self.dc, 0);
             DeleteObject(hr);
         }
     }
